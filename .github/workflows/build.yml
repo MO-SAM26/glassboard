@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14          # Apple Silicon runner
+          - os: macos-latest      # Apple Silicon runner
             args: --mac --arm64
             name: GlassBoard-mac-apple-silicon
             files: release/*.dmg
