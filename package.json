@@ -1,0 +1,46 @@
+{
+  "name": "glassboard",
+  "productName": "GlassBoard",
+  "version": "1.1.0",
+  "description": "A frosted-glass, infinite dot-grid task board with shared lists, timers and personas",
+  "main": "main.js",
+  "author": "GlassBoard",
+  "license": "UNLICENSED",
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs",
+    "start": "npm run bundle && electron .",
+    "build": "npm run bundle && electron-packager . GlassBoard --platform=win32 --arch=x64 --out=dist --overwrite --icon=build/icon.ico --ignore=^/dist --ignore=^/release --ignore=^/backups --ignore=^/src --ignore=^/scripts --ignore=^/build --ignore=^/\\.github --ignore=^/node_modules --ignore=\\.LEGAL\\.txt$ --ignore=\\.md$ --ignore=^/firestore\\.rules",
+    "dist:mac": "npm run bundle && electron-builder --mac --arm64 --publish never",
+    "dist:win": "npm run bundle && electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "@dicebear/collection": "^9.4.2",
+    "@dicebear/core": "^9.4.3",
+    "@electron/packager": "^18.3.6",
+    "electron": "^33.2.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "firebase": "^13.4.0"
+  },
+  "build": {
+    "appId": "app.glassboard.desktop",
+    "productName": "GlassBoard",
+    "directories": { "output": "release", "buildResources": "build" },
+    "files": [
+      "main.js", "preload.js", "index.html", "renderer.js", "timers.js", "share.js",
+      "styles.css", "theme-ios.css", "share.css", "firebase-config.js",
+      "vendor/*.bundle.js", "package.json"
+    ],
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "dmg": { "title": "GlassBoard" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "shortcutName": "GlassBoard" }
+  }
+}

@@ -1,0 +1,87 @@
+# GlassBoard: setting up sharing and the Mac version
+
+GlassBoard works on its own right away. Two things need a one-time setup:
+
+1. **Sharing** (accounts, @-mentions, live sync, personas) needs a free **Firebase** project.
+2. **The Mac version** is built by **GitHub** on Apple Silicon Macs.
+
+---
+
+## 1. Firebase (about 10 minutes, free)
+
+1. Go to <https://console.firebase.google.com> and sign in with a Google account.
+2. **Create a project** → name it `glassboard` → you can turn Google Analytics **off** → Create.
+3. **Turn on email sign-in:** left menu **Build → Authentication → Get started → Sign-in method → Email/Password → Enable → Save**.
+4. **Create the database:** **Build → Firestore Database → Create database** → pick a location near you (e.g. `nam5 (United States)`) → **Start in production mode** → Create.
+5. **Add the security rules:** in Firestore, open the **Rules** tab, delete what's there, paste everything from [`firestore.rules`](firestore.rules), and click **Publish**.
+6. **Get the app config:** click the gear ⚙ → **Project settings** → scroll to **Your apps** → click the **`</>`** (Web) icon → name it `GlassBoard` → **Register app** (no hosting). Firebase shows a `firebaseConfig = { apiKey: ..., authDomain: ..., ... }` block.
+7. Open [`firebase-config.js`](firebase-config.js) and replace the placeholder values with those six values. These values are not secret (every Firebase web app ships them); the rules from step 5 are what protect the data.
+8. Rebuild: in this folder run `npm run build` (Windows), and push to GitHub for the Mac version (below).
+
+*Optional:* **Authentication → Templates** lets you change the sender name of the "confirm your email" message. School mail filters sometimes quarantine it; tell people to check Junk/Quarantine.
+
+**Free tier:** Firebase's free "Spark" plan allows 50,000 reads and 20,000 writes a day, which is plenty for a lab or class.
+
+---
+
+## 2. Mac (Apple Silicon) version via GitHub
+
+1. Create a free account at <https://github.com> if you don't have one, and create a **new private repository** called `glassboard` (no README).
+2. Upload this folder to it. With Git installed, run these in this folder (replace `YOUR-NAME`):
+   ```
+   git init
+   git add .
+   git commit -m "GlassBoard"
+   git branch -M main
+   git remote add origin https://github.com/YOUR-NAME/glassboard.git
+   git push -u origin main
+   ```
+   `.gitignore` keeps `node_modules`, builds, and your `backups/` folder (your personal tasks) out of GitHub.
+3. On GitHub open the **Actions** tab. The **Build GlassBoard** job starts by itself. After about 10 minutes, open the finished run and download **GlassBoard-mac-apple-silicon** (a `.dmg`) and **GlassBoard-windows** (an installer `.exe`) under *Artifacts*.
+   - Private repositories get 2,000 free build minutes a month; Mac minutes count ×10, so each Mac build uses about 100 of them.
+
+### Opening it on the Mac the first time
+
+The app isn't registered with Apple (that needs a $99/year Apple Developer account), so macOS blocks it the first time:
+
+1. Open the `.dmg` and drag **GlassBoard** into **Applications**.
+2. Double-click it. macOS says it can't verify the app → click **Done** (or **Cancel**).
+3. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to GlassBoard. Confirm with your password.
+
+If macOS instead says the app "is damaged", open **Terminal** and run:
+```
+xattr -dr com.apple.quarantine /Applications/GlassBoard.app
+```
+then open it again. This only removes the "downloaded from the internet" flag.
+
+---
+
+## How sharing works
+
+- On first launch GlassBoard asks you to **sign in or create an account** with your email (school or personal), then sends a confirmation link. After confirming, you **pick a persona** (Cartoon, Pixel or Emoji).
+- In any block's **title**, type `@` and a name or email. People who use GlassBoard are suggested; pick one (or type a full email and press Enter) to share the list. You can share with someone who hasn't signed up yet: they'll see it once they join with that email.
+- Everyone on the list sees the same title and tasks, live. Ticking a task shows up for everyone, marked with who did it.
+- The **owner's persona** sits on top of the list and reacts:
+  - **happy** (hops, ✨): something was ticked off in the last 2 hours
+  - **cool** (sunglasses, 🏆): everything is done
+  - **neutral**: nothing done yet, list is fresh
+  - **sad** (💧): no progress for 6–24 hours
+  - **angry** (stomps, 💢): no progress for more than a day
+- Only the owner can add or remove people (hover a name chip → ×) or delete the list for everyone. Others can **leave** a list by deleting its block.
+- Block position, size and colour are personal to each person's board. **Attachments and timers are not shared** (they stay on your computer).
+- Everyone who signs up can find each other by name or email in the @ suggestions.
+
+---
+
+## Later: a phone app
+
+All of GlassBoard's screens are web code (HTML/CSS/JavaScript), and Firebase has iPhone and Android support, so a mobile app can reuse the same accounts and shared lists, for example by wrapping the board with Capacitor and adding a touch-friendly layout.
+
+---
+
+## Developer notes
+
+- `npm start` runs the app from source; `npm run build` makes `dist/GlassBoard-win32-x64/GlassBoard.exe`.
+- `npm run dist:mac` / `npm run dist:win` make installers (the Mac one must run on a Mac).
+- `src/` holds the Firebase and persona code; `npm run bundle` turns it into `vendor/*.bundle.js`.
+- Personas: [DiceBear](https://www.dicebear.com) styles *Avataaars* (Pablo Stanley, free for personal & commercial use), *Pixel Art* (CC0) and *Fun Emoji* (Davis Uche, CC BY 4.0).

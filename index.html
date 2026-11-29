@@ -1,0 +1,111 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com; frame-src https://*.firebaseapp.com">
+  <title>GlassBoard</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="theme-ios.css">
+  <link rel="stylesheet" href="share.css">
+</head>
+<body>
+  <div id="canvas">
+    <div id="pan"><div id="world">
+      <svg id="links" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerUnits="userSpaceOnUse"
+                  markerWidth="13" markerHeight="13" orient="auto">
+            <path d="M0,1 L10,5 L0,9 L2.5,5 z" fill="#1c1c1e" fill-opacity="0.75"/>
+          </marker>
+          <marker id="arrow-sel" viewBox="0 0 10 10" refX="8.5" refY="5" markerUnits="userSpaceOnUse"
+                  markerWidth="13" markerHeight="13" orient="auto">
+            <path d="M0,1 L10,5 L0,9 L2.5,5 z" fill="#007aff"/>
+          </marker>
+        </defs>
+        <g id="link-layer"></g>
+        <path id="temp-link" d="" marker-end="url(#arrow-sel)"/>
+      </svg>
+    </div></div>
+  </div>
+
+  <div id="empty-hint">Double-click anywhere to add a block, or drop files here</div>
+
+  <header id="topbar">
+    <div class="group">
+      <span class="brand"><span class="logo"></span>GlassBoard</span>
+      <button id="btn-add" title="New block (N)">+ Block</button>
+      <button id="btn-fit" title="Fit all tasks (F)">Fit</button>
+      <button id="zoom" title="Reset zoom (0)">100%</button>
+    </div>
+    <div class="group">
+      <button id="btn-account" title="Your account and persona"></button>
+      <button id="btn-auto" class="toggle" title="Launch GlassBoard when Windows starts"><span>Start with Windows</span><span class="sw"></span></button>
+      <button class="wc" id="btn-min" title="Minimize">&#xE921;</button>
+      <button class="wc" id="btn-max" title="Maximize">&#xE922;</button>
+      <button class="wc close" id="btn-close" title="Close">&#xE8BB;</button>
+    </div>
+  </header>
+
+  <section id="timerbar">
+    <button id="timer-add" title="New timer">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9.5V13l2.3 1.6M9.5 2.8h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>Timer</span>
+    </button>
+    <div id="timer-list"></div>
+    <span id="timer-empty">No timers running</span>
+  </section>
+
+  <div id="timer-sheet" hidden>
+    <div class="sheet-head">
+      <button class="sheet-cancel">Cancel</button>
+      <span class="sheet-title">Timer</span>
+      <button class="sheet-start">Start</button>
+    </div>
+    <div class="wheels">
+      <div class="wheel-band"></div>
+      <div class="wheel" data-max="23" data-unit="hours"></div>
+      <div class="wheel" data-max="59" data-unit="min"></div>
+      <div class="wheel" data-max="59" data-unit="sec"></div>
+    </div>
+    <input class="tlabel-input" placeholder="Label" maxlength="40" spellcheck="false">
+    <div class="presets-title">Quick start</div>
+    <div class="presets">
+      <button class="preset" data-min="1">1 min</button>
+      <button class="preset" data-min="5">5 min</button>
+      <button class="preset" data-min="10">10 min</button>
+      <button class="preset" data-min="15">15 min</button>
+      <button class="preset" data-min="25">25 min</button>
+      <button class="preset" data-min="30">30 min</button>
+      <button class="preset" data-min="60">1 hr</button>
+    </div>
+  </div>
+
+  <footer id="help">
+    Double-click: new block &middot; Enter: next task &middot; Type @ in a title to share &middot; Drag the &#9679; on a block's edge to another block to connect &middot;
+    Drop files or photos on a block or the board &middot; Ctrl+V pastes screenshots &middot; Drag empty space to pan &middot; Scroll to zoom
+  </footer>
+
+  <div id="drop-hint">Drop to attach &mdash; on a block to add it there, or on the board for a new block</div>
+
+  <div id="lightbox" hidden>
+    <img alt="">
+    <div class="lb-bar">
+      <span class="lb-name"></span>
+      <button class="lb-open">Open in default app</button>
+      <button class="lb-folder">Show in folder</button>
+      <span class="lb-hint">Esc or click outside to close</span>
+    </div>
+  </div>
+
+  <div id="mention-pop" hidden></div>
+  <div id="toast" role="status"></div>
+  <div id="sheet-backdrop" hidden><div id="account-sheet" role="dialog" aria-modal="true"></div></div>
+
+  <script src="firebase-config.js"></script>
+  <script src="vendor/persona.bundle.js"></script>
+  <script src="vendor/cloud.bundle.js"></script>
+  <script src="share.js"></script>
+  <script src="renderer.js"></script>
+  <script src="timers.js"></script>
+</body>
+</html>

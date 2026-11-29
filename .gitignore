@@ -1,0 +1,8 @@
+node_modules/
+dist/
+release/
+vendor/
+# your personal board backups never go to GitHub
+backups/
+*.LEGAL.txt
+.DS_Store

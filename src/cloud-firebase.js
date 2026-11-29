@@ -1,0 +1,134 @@
+// Accounts + shared task lists on Firebase (Auth + Cloud Firestore).
+// Data model (see firestore.rules):
+//   users/{uid}  { email, name, nameLower, persona, updatedAt }
+//   lists/{id}   { ownerUid, ownerEmail, members: [emails], title, color,
+//                  items: { [itemId]: { text, done, order, doneBy, doneAt } },
+//                  createdAt, lastProgressAt, lastProgressBy, updatedAt }
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  signOut, sendEmailVerification, sendPasswordResetEmail, updateProfile,
+} from 'firebase/auth';
+import {
+  initializeFirestore, persistentLocalCache, persistentSingleTabManager,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy,
+  startAt, endAt, limit, getDocs, onSnapshot, serverTimestamp, deleteField, arrayRemove, arrayUnion,
+} from 'firebase/firestore';
+
+export const DELETE = { __delete: true };
+const lower = (s) => String(s || '').trim().toLowerCase();
+
+export function createFirebaseCloud(config) {
+  const app = initializeApp(config);
+  const auth = getAuth(app);
+  const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager() }) });
+
+  const toUser = (u) => u && { uid: u.uid, email: lower(u.email), verified: !!u.emailVerified, name: u.displayName || '' };
+  const me = () => toUser(auth.currentUser);
+  const fix = (fields) => {
+    const out = {};
+    for (const [k, v] of Object.entries(fields)) out[k] = v === DELETE ? deleteField() : v;
+    return out;
+  };
+
+  return {
+    kind: 'firebase',
+    available: true,
+    DELETE,
+    me,
+    onUser(cb) { return onAuthStateChanged(auth, (u) => cb(toUser(u))); },
+
+    async signUp(name, email, password) {
+      const { user } = await createUserWithEmailAndPassword(auth, lower(email), password);
+      if (name) await updateProfile(user, { displayName: name });
+      await sendEmailVerification(user);
+      return me();
+    },
+    async signIn(email, password) { await signInWithEmailAndPassword(auth, lower(email), password); return me(); },
+    signOut() { return signOut(auth); },
+    resetPassword(email) { return sendPasswordResetEmail(auth, lower(email)); },
+    resendVerification() { return auth.currentUser && sendEmailVerification(auth.currentUser); },
+    async refreshUser() {
+      if (!auth.currentUser) return null;
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);   // new token carries email_verified for the security rules
+      return me();
+    },
+
+    async getProfile() {
+      const u = auth.currentUser;
+      if (!u) return null;
+      const s = await getDoc(doc(db, 'users', u.uid));
+      return s.exists() ? s.data() : null;
+    },
+    async saveProfile({ name, persona }) {
+      const u = auth.currentUser;
+      if (!u) throw new Error('Not signed in');
+      if (name && name !== u.displayName) await updateProfile(u, { displayName: name });
+      await setDoc(doc(db, 'users', u.uid), {
+        email: lower(u.email), name: name || '', nameLower: lower(name), persona, updatedAt: serverTimestamp(),
+      }, { merge: true });
+    },
+
+    /** people whose email or name starts with `text` */
+    async searchUsers(text) {
+      const q = lower(text);
+      if (!q) return [];
+      const col = collection(db, 'users');
+      const runs = [
+        getDocs(query(col, orderBy('email'), startAt(q), endAt(q + ''), limit(8))),
+        getDocs(query(col, orderBy('nameLower'), startAt(q), endAt(q + ''), limit(8))),
+      ];
+      const seen = new Map();
+      for (const snap of await Promise.all(runs.map((p) => p.catch(() => null)))) {
+        snap?.forEach((d) => { const v = d.data(); if (v.email !== me()?.email) seen.set(v.email, v); });
+      }
+      return [...seen.values()].slice(0, 8);
+    },
+
+    /** live profiles (name + persona) for a set of emails */
+    watchProfiles(emails, cb) {
+      const list = [...new Set(emails.map(lower))].filter(Boolean);
+      const unsubs = [];
+      const found = new Map();
+      for (let i = 0; i < list.length; i += 30) {
+        const chunk = list.slice(i, i + 30);
+        unsubs.push(onSnapshot(query(collection(db, 'users'), where('email', 'in', chunk)), (snap) => {
+          snap.forEach((d) => found.set(d.data().email, d.data()));
+          cb(new Map(found));
+        }, () => {}));
+      }
+      return () => unsubs.forEach((u) => u());
+    },
+
+    /** every list I'm a member of, live. cb(lists, { fromCache }) */
+    watchLists(cb) {
+      const m = me();
+      if (!m) return () => {};
+      return onSnapshot(
+        query(collection(db, 'lists'), where('members', 'array-contains', m.email)),
+        { includeMetadataChanges: true },
+        (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })), { fromCache: snap.metadata.fromCache }),
+        (err) => console.warn('lists watch failed', err.code || err),
+      );
+    },
+
+    newListId() { return doc(collection(db, 'lists')).id; },
+    async createList(id, { title, color, items, members }) {
+      const m = me();
+      const ref = doc(db, 'lists', id);
+      await setDoc(ref, {
+        ownerUid: auth.currentUser.uid, ownerEmail: m.email,
+        members: [...new Set([m.email, ...members.map(lower)])],
+        title: title || '', color: color ?? 0, items: items || {},
+        createdAt: Date.now(), lastProgressAt: null, lastProgressBy: null, updatedAt: serverTimestamp(),
+      });
+      return ref.id;
+    },
+    patchList(id, fields) { return updateDoc(doc(db, 'lists', id), { ...fix(fields), updatedAt: serverTimestamp() }); },
+    addMembers(id, emails) { return updateDoc(doc(db, 'lists', id), { members: arrayUnion(...emails.map(lower)), updatedAt: serverTimestamp() }); },
+    removeMember(id, email) { return updateDoc(doc(db, 'lists', id), { members: arrayRemove(lower(email)), updatedAt: serverTimestamp() }); },
+    leaveList(id) { return updateDoc(doc(db, 'lists', id), { members: arrayRemove(me().email), updatedAt: serverTimestamp() }); },
+    deleteList(id) { return deleteDoc(doc(db, 'lists', id)); },
+  };
+}
