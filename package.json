@@ -25,22 +25,59 @@
   "build": {
     "appId": "app.glassboard.desktop",
     "productName": "GlassBoard",
-    "directories": { "output": "release", "buildResources": "build" },
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
     "files": [
-      "main.js", "preload.js", "index.html", "renderer.js", "timers.js", "share.js",
-      "styles.css", "theme-ios.css", "share.css", "firebase-config.js",
-      "vendor/*.bundle.js", "package.json"
+      "main.js",
+      "preload.js",
+      "index.html",
+      "renderer.js",
+      "timers.js",
+      "share.js",
+      "styles.css",
+      "theme-ios.css",
+      "share.css",
+      "firebase-config.js",
+      "vendor/*.bundle.js",
+      "package.json"
     ],
     "mac": {
-      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
       "identity": "-",
       "hardenedRuntime": false,
-      "gatekeeperAssess": false
+      "gatekeeperAssess": false,
+      "artifactName": "GlassBoard-Mac.${ext}"
     },
-    "dmg": { "title": "GlassBoard" },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "shortcutName": "GlassBoard" }
+    "dmg": {
+      "title": "GlassBoard"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "GlassBoard",
+      "artifactName": "GlassBoard-Windows-Setup.${ext}"
+    }
   }
 }
