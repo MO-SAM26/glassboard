@@ -1,7 +1,7 @@
 {
   "name": "glassboard",
   "productName": "GlassBoard",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A frosted-glass, infinite dot-grid task board with shared lists, timers and personas",
   "main": "main.js",
   "author": "GlassBoard",
@@ -9,7 +9,7 @@
   "scripts": {
     "bundle": "node scripts/bundle.mjs",
     "start": "npm run bundle && electron .",
-    "build": "npm run bundle && electron-packager . GlassBoard --platform=win32 --arch=x64 --out=dist --overwrite --icon=build/icon.ico --ignore=^/dist --ignore=^/release --ignore=^/backups --ignore=^/src --ignore=^/scripts --ignore=^/build --ignore=^/\\.github --ignore=^/node_modules --ignore=\\.LEGAL\\.txt$ --ignore=\\.md$ --ignore=^/firestore\\.rules",
+    "build": "npm run bundle && electron-packager . GlassBoard --platform=win32 --arch=x64 --out=dist --overwrite --icon=build/icon.ico --ignore=^/docs --ignore=^/dist --ignore=^/release --ignore=^/backups --ignore=^/src --ignore=^/scripts --ignore=^/build --ignore=^/\\.github --ignore=^/node_modules --ignore=\\.LEGAL\\.txt$ --ignore=\\.md$ --ignore=^/firestore\\.rules",
     "dist:mac": "npm run bundle && electron-builder --mac --arm64 --publish never",
     "dist:win": "npm run bundle && electron-builder --win --x64 --publish never"
   },
@@ -36,6 +36,7 @@
       "renderer.js",
       "timers.js",
       "share.js",
+      "boardsync.js",
       "styles.css",
       "theme-ios.css",
       "share.css",

@@ -72,6 +72,7 @@
     accBtn.innerHTML = profile?.persona
       ? `<img class="acc-av" src="${P.dataUri(profile.persona, 'happy')}" alt=""><span>${esc(profile.name || me.name || me.email)}</span>`
       : `<span class="acc-icon"></span><span>Set up persona</span>`;
+    window.BoardSync?.decorate();
   }
   accBtn.addEventListener('click', () => openSheet());
 
@@ -262,15 +263,18 @@
     if (!u) {
       profile = null;
       stopWatching();
+      window.BoardSync?.stop();
       renderAccountButton();
       if (view && view !== 'signin' && view !== 'signup' && view !== 'notsetup') { view = 'signin'; renderSheet(); }
       return;
     }
     if (!u.verified) {
+      window.BoardSync?.stop();
       renderAccountButton();
       if (!backdrop.hidden || changed) openSheet('verify');
       return;
     }
+    window.BoardSync?.start(u);   // your own board, the same on all your devices
     try { profile = await C.getProfile(); } catch { profile = null; }
     if (profile) people()[u.email] = { name: profile.name, persona: profile.persona };
     renderAccountButton();
@@ -296,30 +300,47 @@
     return { x: p.x - 140 + n * 26, y: p.y - 60 + n * 26 };
   }
 
+  const goneTimers = new Map();  // block -> timer (see "Lists that disappeared")
+  const lastLists = new Map();   // listId -> latest list data (for blocks that board sync adds)
+  hooks.fillShared = (t) => { const l = t.shared?.id && lastLists.get(t.shared.id); if (l && me) applyRemote(t, l); };
+
   function onLists(lists, { fromCache }) {
     if (!me) return;
     const ids = new Set(lists.map((l) => l.id));
+    for (const l of lists) lastLists.set(l.id, l);
     for (const l of lists) {
       let t = state.tasks.find((x) => x.shared?.id === l.id);
       if (!t) {
+        if (window.BoardSync?.isDismissed(l.id)) continue;   // you removed it on another device
         const p = placeForNew();
         t = createTask(p.x, p.y, []);
         t.shared = { id: l.id, account: me.email };
+        renameTask(t.id, 'sh-' + l.id);
         if (l.ownerEmail !== me.email) toast(`${displayName(l.ownerEmail)} shared "${l.title || 'a list'}" with you`);
       }
       applyRemote(t, l);
     }
-    // lists that disappeared (deleted by the owner, or you were removed) become ordinary local blocks
+    // Lists that disappeared:
+    //  - your own list: you deleted it on another of your devices → remove it here too
+    //  - someone else's: wait a moment; if you left it on another device, board sync removes the block.
+    //    Otherwise (the owner deleted it, or removed you) it becomes an ordinary block of your own.
     if (!fromCache) {
-      for (const t of state.tasks) {
-        if (t.shared?.id && t.shared.account === me.email && !t.shared.pending && !ids.has(t.shared.id)) {
+      for (const t of [...state.tasks]) {
+        if (!(t.shared?.id && t.shared.account === me.email && !t.shared.pending && !ids.has(t.shared.id))) continue;
+        const listId = t.shared.id;
+        synced.delete(listId);
+        if (t.shared.owner === me.email) { removeTaskLocal(t.id); drawLinks(); updateEmpty(); save(); continue; }
+        if (goneTimers.has(t)) continue;
+        goneTimers.set(t, setTimeout(() => {
+          goneTimers.delete(t);
+          if (!state.tasks.includes(t) || t.shared?.id !== listId || lastLists.has(listId)) return;
           toast(`"${t.title || 'A list'}" is no longer shared`);
-          synced.delete(t.shared.id);
           t.shared = null;
           updateCard(t); save();
-        }
+        }, 2500));
       }
     }
+    for (const id of [...lastLists.keys()]) if (!ids.has(id)) lastLists.delete(id);
     watchPeople();
   }
 
@@ -447,6 +468,7 @@
       if (!t.shared?.id) {
         const id = C.newListId();
         t.shared = { id, account: me.email, owner: me.email, members: [me.email, email], createdAt: Date.now(), lastProgressAt: null, pending: true };
+        renameTask(t.id, 'sh-' + id);
         updateCard(t);
         const snap = snapshotOf(t);
         await C.createList(id, { title: snap.title, color: t.color, items: snap.items, members: [email] });

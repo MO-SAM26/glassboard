@@ -90,5 +90,19 @@ export function createMockCloud() {
     async removeMember(id, email) { const l = read(K.lists); l[id].members = l[id].members.filter((e) => e !== lower(email)); write(K.lists, l); },
     async leaveList(id) { return this.removeMember(id, current.email); },
     async deleteList(id) { const l = read(K.lists); delete l[id]; write(K.lists, l); },
+
+    watchBoard(cb) {
+      const key = 'mock:board:' + current.uid;
+      const fire = () => cb(new Map(Object.entries(read(key))), { fromCache: false });
+      bus.addEventListener(key, fire); setTimeout(fire);
+      return () => bus.removeEventListener(key, fire);
+    },
+    async writeBoard(puts, dels) {
+      const key = 'mock:board:' + current.uid;
+      const b = read(key);
+      Object.assign(b, JSON.parse(JSON.stringify(puts)));
+      for (const id of dels) delete b[id];
+      write(key, b);
+    },
   };
 }

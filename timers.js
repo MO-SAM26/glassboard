@@ -189,6 +189,7 @@
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { listEl.scrollLeft += e.deltaY; e.preventDefault(); }
   }, { passive: false });
 
+  window.renderTimers = () => render();   // board sync calls this after timers change on another device
   let ticking = null;
   window.initTimers = () => {
     render();

@@ -4,6 +4,7 @@
 //   lists/{id}   { ownerUid, ownerEmail, members: [emails], title, color,
 //                  items: { [itemId]: { text, done, order, doneBy, doneAt } },
 //                  createdAt, lastProgressAt, lastProgressBy, updatedAt }
+//   users/{uid}/board/{docId}  your own board, one doc per block / arrow / timer (private to you)
 import { initializeApp } from 'firebase/app';
 import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword,
@@ -12,7 +13,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentSingleTabManager,
   doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy,
-  startAt, endAt, limit, getDocs, onSnapshot, serverTimestamp, deleteField, arrayRemove, arrayUnion,
+  startAt, endAt, limit, getDocs, onSnapshot, serverTimestamp, deleteField, arrayRemove, arrayUnion, writeBatch,
 } from 'firebase/firestore';
 
 export const DELETE = { __delete: true };
@@ -130,5 +131,34 @@ export function createFirebaseCloud(config) {
     removeMember(id, email) { return updateDoc(doc(db, 'lists', id), { members: arrayRemove(lower(email)), updatedAt: serverTimestamp() }); },
     leaveList(id) { return updateDoc(doc(db, 'lists', id), { members: arrayRemove(me().email), updatedAt: serverTimestamp() }); },
     deleteList(id) { return deleteDoc(doc(db, 'lists', id)); },
+
+    // ---- your own board, synced between your devices ----
+    watchBoard(cb) {
+      const u = auth.currentUser;
+      if (!u) return () => {};
+      return onSnapshot(
+        collection(db, 'users', u.uid, 'board'),
+        { includeMetadataChanges: true },
+        (snap) => cb(new Map(snap.docs.map((d) => [d.id, d.data()])), { fromCache: snap.metadata.fromCache }),
+        (err) => console.warn('board watch failed', err.code || err),
+      );
+    },
+    // puts: { docId: data }, dels: [docId]. Written in batches; resolves when the server has them
+    // (offline, they are kept in the local cache and sent later).
+    async writeBoard(puts, dels) {
+      const u = auth.currentUser;
+      if (!u) return;
+      const ops = [...Object.entries(puts).map(([id, d]) => ['put', id, d]), ...dels.map((id) => ['del', id])];
+      const jobs = [];
+      for (let i = 0; i < ops.length; i += 400) {
+        const b = writeBatch(db);
+        for (const [op, id, d] of ops.slice(i, i + 400)) {
+          const ref = doc(db, 'users', u.uid, 'board', id);
+          if (op === 'put') b.set(ref, d); else b.delete(ref);
+        }
+        jobs.push(b.commit());
+      }
+      await Promise.all(jobs);
+    },
   };
 }

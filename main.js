@@ -48,6 +48,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       autoplayPolicy: 'no-user-gesture-required',   // timer chime can play without a click
+      backgroundThrottling: false,   // it sits behind other windows: keep syncing and timers on time
     },
   });
 
@@ -77,6 +78,16 @@ function createWindow() {
 
 ipcMain.handle('board:load', () => readJSON(boardFile()));
 ipcMain.on('board:save', (_e, json) => { try { writeJSON(boardFile(), json); } catch {} });
+// keeps a copy of this computer's board before it is swapped for another account's synced board
+ipcMain.handle('board:backup', (_e, json) => {
+  try {
+    const dir = path.join(dataDir(), 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, 'board-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json');
+    fs.writeFileSync(f, json);
+    return f;
+  } catch { return null; }
+});
 ipcMain.on('board:saveSync', (e, json) => {
   try { writeJSON(boardFile(), json); } catch {}
   e.returnValue = true;
@@ -121,6 +132,7 @@ ipcMain.handle('att:pick', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Attach files', properties: ['openFile', 'multiSelections'] });
   return r.canceled ? [] : importAll(r.filePaths);
 });
+ipcMain.handle('att:exists', (_e, stored) => fs.existsSync(attPath(stored)));
 ipcMain.handle('att:open', (_e, stored) => shell.openPath(attPath(stored)));
 ipcMain.on('att:reveal', (_e, stored) => shell.showItemInFolder(attPath(stored)));
 ipcMain.on('att:delete', (_e, stored) => { try { fs.rmSync(attPath(stored), { force: true }); } catch {} });

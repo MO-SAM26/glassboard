@@ -37,6 +37,7 @@ const taskById = (id) => state.tasks.find((t) => t.id === id);
 // ---------------- persistence ----------------
 let saveTimer = null;
 function save() {
+  window.blockHooks?.saved?.();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => window.board.save(JSON.stringify(state)), 250);
 }
@@ -145,6 +146,25 @@ function deleteTask(id) {
   save();
 }
 
+// used by board sync: give a block a new id (links follow it)
+function renameTask(oldId, newId) {
+  const t = taskById(oldId);
+  if (!t || oldId === newId || taskById(newId)) return t;
+  t.id = newId;
+  const el = cards.get(oldId);
+  if (el) { cards.delete(oldId); cards.set(newId, el); el.dataset.id = newId; }
+  for (const l of state.links) { if (l.from === oldId) l.from = newId; if (l.to === oldId) l.to = newId; }
+  if (selected?.id === oldId) selected.id = newId;
+  return t;
+}
+// used by board sync: take a block off this screen because it was deleted on another device
+function removeTaskLocal(id) {
+  state.tasks = state.tasks.filter((t) => t.id !== id);
+  cards.get(id)?.remove();
+  cards.delete(id);
+  if (selected?.id === id) selected = null;
+}
+
 function updateCard(t) {
   const el = cards.get(t.id);
   el.style.left = t.x + 'px';
@@ -224,6 +244,7 @@ function renderAtts(t) {
       cell.innerHTML = `<img draggable="false" alt=""><button class="x" title="Remove">&times;</button>`;
       const img = cell.querySelector('img');
       img.addEventListener('load', drawLinks);
+      img.addEventListener('error', () => { cell.classList.add('missing'); cell.title = a.name + ' (on your other computer: files are not synced)'; });
       img.src = attUrl(a);
       cell.querySelector('.x').addEventListener('click', () => removeAtt(t, a));
       grid.appendChild(cell);
@@ -241,6 +262,7 @@ function renderAtts(t) {
       <span class="fmeta"><span class="fname">${esc(a.name)}</span><span class="fsize">${fmtSize(a.size || 0)}</span></span>
       <button class="x" title="Remove">&times;</button>`;
     row.querySelector('.x').addEventListener('click', () => removeAtt(t, a));
+    window.board.attExists?.(a.stored).then((ok) => { if (!ok) { row.classList.add('missing'); row.title = a.name + ' is on your other computer (files are not synced)'; } });
     box.appendChild(row);
   }
 }

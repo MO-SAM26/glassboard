@@ -56,6 +56,15 @@ then open it again. This only removes the "downloaded from the internet" flag.
 
 ---
 
+## Your board on all your devices
+
+When you're signed in, your whole board (blocks, tasks, arrows, colours, positions, timers) is saved to your account and shows up the same on every computer you sign in on, usually within a second. The small dot on your name (top right) is green when everything is synced, orange while sending, grey when offline (changes are kept and sent when you're back online).
+
+- The first time you sign in on a computer, its board is merged with your account's board (nothing is lost).
+- If someone else signs in on that computer, the previous board is saved in the `backups` folder of GlassBoard's data folder, and their own board is shown.
+- **Attached files are not copied between computers** (that needs Firebase Storage, which requires the paid "Blaze" plan). The block shows "On your other computer" for files that live elsewhere.
+- Your board is private: the database rules only let your own account read or write it.
+
 ## How sharing works
 
 - On first launch GlassBoard asks you to **sign in or create an account** with your email (school or personal), then sends a confirmation link. After confirming, you **pick a persona** (Cartoon, Pixel or Emoji).
