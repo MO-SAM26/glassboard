@@ -35,16 +35,49 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const taskById = (id) => state.tasks.find((t) => t.id === id);
 
 // ---------------- persistence ----------------
+// Each account has its own board file; 'guest' is the board used when nobody is signed in.
+// Only boardsync.js switches profiles (on sign-in / sign-out), through switchProfile().
+let profile = 'guest';
 let saveTimer = null;
 function save() {
   window.blockHooks?.saved?.();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => window.board.save(JSON.stringify(state)), 250);
+  const p = profile;
+  saveTimer = setTimeout(() => window.board.save(p, JSON.stringify(state)), 250);
 }
-window.addEventListener('beforeunload', () => {
+function saveNow() {
   clearTimeout(saveTimer);
-  window.board.saveSync(JSON.stringify(state));
-});
+  window.board.saveSync(profile, JSON.stringify(state));
+}
+window.addEventListener('beforeunload', saveNow);
+
+function emptyBoard() { return { schema: 2, view: { x: 60, y: 130, z: 1 }, tasks: [], links: [], timers: [] }; }
+function normalizeBoard(data) {
+  const base = emptyBoard();
+  if (!data || !Array.isArray(data.tasks)) return base;
+  return { ...data, schema: 2, view: data.view || base.view, tasks: data.tasks.map(migrate), links: Array.isArray(data.links) ? data.links : [], timers: Array.isArray(data.timers) ? data.timers : [] };
+}
+// replace everything on screen with another board
+function showBoard(data) {
+  for (const el of cards.values()) el.remove();
+  cards.clear();
+  selected = null;
+  state = normalizeBoard(data);
+  state.tasks.forEach(renderTask);
+  applyView();
+  updateEmpty();
+  drawLinks();
+  window.renderTimers?.();
+}
+// save the current board, then open another one ('guest' or an account uid)
+async function switchProfile(next) {
+  if (next === profile) return false;
+  saveNow();
+  const data = await window.board.load(next);
+  profile = next;
+  showBoard(data);
+  return true;
+}
 
 // ---------------- view ----------------
 function applyView() {
@@ -707,10 +740,11 @@ autoBtn.addEventListener('click', async () => {
 
 // ---------------- boot ----------------
 (async function init() {
-  const data = await window.board.load();
-  if (data && Array.isArray(data.tasks)) {
-    state = { ...data, view: data.view || state.view, tasks: data.tasks.map(migrate), links: data.links || [], timers: data.timers || [] };
-  }
+  // open the board of whoever was signed in last time right away (sign-in is confirmed a moment later)
+  const dev = await window.board.getDevice();
+  profile = dev.lastUid || 'guest';
+  const data = await window.board.load(profile);
+  state = normalizeBoard(data);
   attBase = await window.board.attBase();
   state.tasks.forEach(renderTask);
   applyView();

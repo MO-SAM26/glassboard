@@ -91,6 +91,11 @@ export function createMockCloud() {
     async leaveList(id) { return this.removeMember(id, current.email); },
     async deleteList(id) { const l = read(K.lists); delete l[id]; write(K.lists, l); },
 
+    watchAppConfig(cb) {
+      const fire = () => cb(read('mock:meta'));
+      bus.addEventListener('mock:meta', fire); setTimeout(fire);
+      return () => bus.removeEventListener('mock:meta', fire);
+    },
     watchBoard(cb) {
       const key = 'mock:board:' + current.uid;
       const fire = () => cb(new Map(Object.entries(read(key))), { fromCache: false });

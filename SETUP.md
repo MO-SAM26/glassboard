@@ -58,12 +58,22 @@ then open it again. This only removes the "downloaded from the internet" flag.
 
 ## Your board on all your devices
 
-When you're signed in, your whole board (blocks, tasks, arrows, colours, positions, timers) is saved to your account and shows up the same on every computer you sign in on, usually within a second. The small dot on your name (top right) is green when everything is synced, orange while sending, grey when offline (changes are kept and sent when you're back online).
+Every account has its **own** board. When you're signed in, your board (blocks, tasks, arrows, colours, positions, timers) is saved to your account and is the same on every computer you sign in on, usually within a second. The dot on your name (top right) is green when synced, orange while sending, grey when offline (changes are kept and sent when you're back online).
 
-- The first time you sign in on a computer, its board is merged with your account's board (nothing is lost).
-- If someone else signs in on that computer, the previous board is saved in the `backups` folder of GlassBoard's data folder, and their own board is shown.
-- **Attached files are not copied between computers** (that needs Firebase Storage, which requires the paid "Blaze" plan). The block shows "On your other computer" for files that live elsewhere.
-- Your board is private: the database rules only let your own account read or write it.
+- **Signed out**, GlassBoard shows a separate "this computer only" board. Signing out never leaves your tasks on screen, and another account never sees them.
+- The first time an account signs in on a computer that already has blocks, GlassBoard asks once: **Move into my account** or **Keep separate**.
+- **Attached files are not copied between computers** (that needs Firebase Storage on the paid "Blaze" plan). Blocks show "On your other computer" for files that live elsewhere.
+- Before anything is moved or replaced, a copy is saved in the `backups` folder of GlassBoard's data folder.
+
+## Updates
+
+- GlassBoard checks for a new version at start and every 4 hours.
+- **Windows** (installed with `GlassBoard-Windows-Setup.exe`): the update downloads by itself; click **Restart to update** in the top bar (or it installs the next time you quit).
+- **Mac**: the top bar shows **Download x.y.z**; open the downloaded `.dmg` and drag GlassBoard into Applications, replacing the old one.
+- **Forcing everyone to update** (e.g. after a change that old versions can't handle): Firebase console → Firestore Database → Data → **Start collection** `meta` → document ID `app` → field `minVersion` (string), e.g. `1.4.0`; optional field `message` (string) to explain why. Every older copy immediately shows a full-screen "Please update GlassBoard" notice and stops syncing until it's updated. Delete the field to lift it.
+- Copies older than 1.3.0 have no update check: people on those need to download the new version once by hand.
+
+To publish a new version: bump `version` in `package.json`, run `npm test`, commit, then `git tag vX.Y.Z` and `git push origin main vX.Y.Z`. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## How sharing works
 

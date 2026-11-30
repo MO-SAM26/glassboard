@@ -28,6 +28,13 @@ service cloud.firestore {
       allow read, write: if verified() && request.auth.uid == uid;
     }
 
+    // App-wide settings (meta/app: { minVersion, message }) that every copy of the app reads to know
+    // if it must update. Only you can change them, in the Firebase console.
+    match /meta/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     match /lists/{listId} {
       function isMember() { return myEmail() in resource.data.members; }
       function isOwner() { return resource.data.ownerUid == request.auth.uid; }

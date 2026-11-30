@@ -132,6 +132,11 @@ export function createFirebaseCloud(config) {
     leaveList(id) { return updateDoc(doc(db, 'lists', id), { members: arrayRemove(me().email), updatedAt: serverTimestamp() }); },
     deleteList(id) { return deleteDoc(doc(db, 'lists', id)); },
 
+    // ---- app settings everyone reads (meta/app: { minVersion, message }); set in the Firebase console ----
+    watchAppConfig(cb) {
+      return onSnapshot(doc(db, 'meta', 'app'), (s) => cb(s.exists() ? s.data() : {}), () => cb({}));
+    },
+
     // ---- your own board, synced between your devices ----
     watchBoard(cb) {
       const u = auth.currentUser;

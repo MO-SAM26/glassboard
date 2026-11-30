@@ -1,7 +1,7 @@
 {
   "name": "glassboard",
   "productName": "GlassBoard",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "A frosted-glass, infinite dot-grid task board with shared lists, timers and personas",
   "main": "main.js",
   "author": "GlassBoard",
@@ -9,9 +9,10 @@
   "scripts": {
     "bundle": "node scripts/bundle.mjs",
     "start": "npm run bundle && electron .",
-    "build": "npm run bundle && electron-packager . GlassBoard --platform=win32 --arch=x64 --out=dist --overwrite --icon=build/icon.ico --ignore=^/docs --ignore=^/dist --ignore=^/release --ignore=^/backups --ignore=^/src --ignore=^/scripts --ignore=^/build --ignore=^/\\.github --ignore=^/node_modules --ignore=\\.LEGAL\\.txt$ --ignore=\\.md$ --ignore=^/firestore\\.rules",
+    "build": "npm run bundle && electron-packager . GlassBoard --platform=win32 --arch=x64 --out=dist --overwrite --icon=build/icon.ico --ignore=^/docs --ignore=^/tests --ignore=^/dist --ignore=^/release --ignore=^/backups --ignore=^/src --ignore=^/scripts --ignore=^/build --ignore=^/\\.github --ignore=^/node_modules --ignore=\\.LEGAL\\.txt$ --ignore=\\.md$ --ignore=^/firestore\\.rules",
     "dist:mac": "npm run bundle && electron-builder --mac --arm64 --publish never",
-    "dist:win": "npm run bundle && electron-builder --win --x64 --publish never"
+    "dist:win": "npm run bundle && electron-builder --win --x64 --publish never",
+    "test": "electron tests/run.js"
   },
   "devDependencies": {
     "@dicebear/collection": "^9.4.2",
@@ -42,6 +43,9 @@
       "share.css",
       "firebase-config.js",
       "vendor/*.bundle.js",
+      "storage.js",
+      "updater.js",
+      "update.js",
       "package.json"
     ],
     "mac": {
@@ -79,6 +83,17 @@
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "GlassBoard",
       "artifactName": "GlassBoard-Windows-Setup.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "MO-SAM26",
+        "repo": "glassboard",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "6.6.2"
   }
 }

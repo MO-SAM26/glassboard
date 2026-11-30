@@ -2,10 +2,11 @@ const { app, BrowserWindow, ipcMain, screen, nativeTheme, shell, dialog, Menu } 
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
+const { createStorage, PROFILE_RE } = require('./storage');
+const { setupUpdates } = require('./updater');
 
 const isMac = process.platform === 'darwin';
 const dataDir = () => app.getPath('userData');
-const boardFile = () => path.join(dataDir(), 'board.json');
 const boundsFile = () => path.join(dataDir(), 'window.json');
 
 function readJSON(file) {
@@ -76,21 +77,22 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 }
 
-ipcMain.handle('board:load', () => readJSON(boardFile()));
-ipcMain.on('board:save', (_e, json) => { try { writeJSON(boardFile(), json); } catch {} });
-// keeps a copy of this computer's board before it is swapped for another account's synced board
-ipcMain.handle('board:backup', (_e, json) => {
-  try {
-    const dir = path.join(dataDir(), 'backups');
-    fs.mkdirSync(dir, { recursive: true });
-    const f = path.join(dir, 'board-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json');
-    fs.writeFileSync(f, json);
-    return f;
-  } catch { return null; }
-});
-ipcMain.on('board:saveSync', (e, json) => {
-  try { writeJSON(boardFile(), json); } catch {}
+// ---------- boards: one per account, plus the "this computer only" board (see storage.js) ----------
+const store = createStorage(dataDir());
+const profileOk = (p) => p === 'guest' || PROFILE_RE.test(String(p));
+ipcMain.handle('board:load', (_e, profile) => (profileOk(profile) ? store.load(profile) : null));
+ipcMain.on('board:save', (_e, profile, json) => { if (profileOk(profile)) try { store.save(profile, json); } catch {} });
+ipcMain.on('board:saveSync', (e, profile, json) => {
+  if (profileOk(profile)) try { store.save(profile, json); } catch {}
   e.returnValue = true;
+});
+ipcMain.handle('board:backup', (_e, label, json) => store.backup(String(label).replace(/[^a-z0-9-]/gi, '').slice(0, 40) || 'copy', json));
+ipcMain.handle('device:get', () => store.getDevice());
+ipcMain.handle('device:set', (_e, patch) => {
+  const ok = {};
+  if (patch && 'lastUid' in patch) ok.lastUid = patch.lastUid && PROFILE_RE.test(patch.lastUid) ? patch.lastUid : null;
+  if (patch && patch.offeredImport && typeof patch.offeredImport === 'object') ok.offeredImport = patch.offeredImport;
+  return store.setDevice(ok);
 });
 
 // ---------- attachments: copied into the app's own folder so they survive moves/deletes of the original ----------
@@ -151,6 +153,7 @@ ipcMain.on('win', (_e, cmd) => {
   else if (cmd === 'focus') { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 });
 
+ipcMain.handle('app:version', () => require('./package.json').version || app.getVersion());
 ipcMain.handle('autostart:get', () => ({
   available: app.isPackaged,
   enabled: app.isPackaged ? app.getLoginItemSettings().openAtLogin : false,
@@ -172,7 +175,9 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     // macOS needs a menu bar for Cmd+C / Cmd+V / Cmd+Q to work
     if (isMac) Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+    try { store.migrate(); } catch (e) { console.warn('storage migration failed', e); }
     createWindow();
+    setupUpdates(() => win);
   });
   app.on('activate', () => { if (!win) createWindow(); });          // macOS: click the Dock icon to reopen
   app.on('window-all-closed', () => { if (!isMac) app.quit(); });   // macOS apps stay in the Dock

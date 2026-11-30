@@ -193,7 +193,7 @@
     sheet.querySelector('[data-act=resend]').onclick = async () => {
       try { await C.resendVerification(); toast('Sent again'); } catch (ex) { err.textContent = authError(ex); }
     };
-    sheet.querySelector('[data-act=out]').onclick = () => C.signOut();
+    sheet.querySelector('[data-act=out]').onclick = () => signOutSafely();
   }
 
   // persona picker
@@ -214,7 +214,9 @@
       <input class="pp-name" placeholder="Your name (shown to people you share with)" value="${esc(pick.name)}" maxlength="40">
       <div class="as-error"></div>
       <button class="ios-primary" data-act="save">Save persona</button>
+      ${profile?.persona ? '' : '<button class="link muted" data-act="out">Sign out</button>'}
       <p class="credit">${esc(P.styles[pick.persona.style].credit)}, via DiceBear</p>`;
+    sheet.querySelector('[data-act=out]')?.addEventListener('click', async () => { await signOutSafely(); closeSheet(); });
     sheet.querySelectorAll('[data-mood]').forEach((b) => (b.onclick = () => { pick.mood = b.dataset.mood; renderSheet(); }));
     sheet.querySelectorAll('[data-style]').forEach((b) => (b.onclick = () => {
       pick.grid = P.candidates(b.dataset.style, 12);
@@ -250,32 +252,68 @@
       <p class="center small">Type <b>@</b> and a name in a block's title to share that list.</p>
       <button class="ios-secondary" data-act="edit">Change persona or name</button>
       <button class="ios-secondary danger" data-act="out">Sign out</button>
-      <button class="ios-primary" data-act="close">Done</button>`;
+      <button class="ios-primary" data-act="close">Done</button>
+      <p class="center muted small about">GlassBoard ${esc(window.GBUpdate?.current || '')} · <button class="link inline" data-act="upd">Check for updates</button></p>`;
+    sheet.querySelector('[data-act=upd]').onclick = async (e) => {
+      e.currentTarget.textContent = 'Checking…';
+      const s = await window.GBUpdate?.check();
+      e.currentTarget.textContent = !s ? 'Check for updates'
+        : s.status === 'current' ? "You're up to date" : s.status === 'idle' ? 'Updates are checked in the installed app' : `Version ${s.latest} is available`;
+    };
     sheet.querySelector('[data-act=edit]').onclick = () => { pick = null; view = 'persona'; renderSheet(); };
-    sheet.querySelector('[data-act=out]').onclick = async () => { await C.signOut(); closeSheet(); toast('Signed out. Shared lists stay on your board but stop syncing.'); };
+    sheet.querySelector('[data-act=out]').onclick = async (e) => {
+      e.currentTarget.disabled = true; e.currentTarget.textContent = 'Saving your board…';
+      await signOutSafely(); closeSheet(); toast('Signed out. Your board is saved in your account.');
+    };
     sheet.querySelector('[data-act=close]').onclick = closeSheet;
   }
+
+  async function signOutSafely() {
+    try { await window.BoardSync?.flush(5000); } catch {}
+    await C.signOut();
+  }
+
+  // one-time question when an account signs in on a computer that already has blocks
+  hooks.askImport = (n) => new Promise((resolve) => {
+    const d = document.createElement('div');
+    d.className = 'gb-dialog-backdrop';
+    d.innerHTML = `<div class="gb-dialog" role="dialog" aria-modal="true">
+      <h3>Move this computer's blocks into your account?</h3>
+      <p>This computer has <b>${n}</b> block${n === 1 ? '' : 's'} from before you signed in. Move ${n === 1 ? 'it' : 'them'} into your account so ${n === 1 ? 'it shows' : 'they show'} up on all your devices?</p>
+      <p class="muted">If you choose "Keep separate", they stay on this computer and appear when nobody is signed in.</p>
+      <button class="ios-primary" data-a="yes">Move into my account</button>
+      <button class="link" data-a="no">Keep separate</button></div>`;
+    document.body.appendChild(d);
+    document.body.classList.add('modal-open');
+    d.addEventListener('click', (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (!a) return;
+      d.remove();
+      if (backdrop.hidden) document.body.classList.remove('modal-open');
+      resolve(a === 'yes');
+    });
+  });
 
   // ---------------- auth state ----------------
   async function onUser(u) {
     const changed = (u?.uid || null) !== (me?.uid || null) || (u?.verified !== me?.verified);
     me = u;
-    if (!u) {
+    // Board first: nothing may touch the board (people cache, shared lists) until the right
+    // account's board is open. Signed out / unconfirmed → this computer's own board.
+    if (!u || !u.verified) {
       profile = null;
       stopWatching();
-      window.BoardSync?.stop();
       renderAccountButton();
-      if (view && view !== 'signin' && view !== 'signup' && view !== 'notsetup') { view = 'signin'; renderSheet(); }
-      return;
-    }
-    if (!u.verified) {
-      window.BoardSync?.stop();
-      renderAccountButton();
+      await window.BoardSync?.enterGuest();
+      if (me !== u) return;
+      if (!u) { if (view && view !== 'signin' && view !== 'signup' && view !== 'notsetup') { view = 'signin'; renderSheet(); } return; }
       if (!backdrop.hidden || changed) openSheet('verify');
       return;
     }
-    window.BoardSync?.start(u);   // your own board, the same on all your devices
+    await window.BoardSync?.enterAccount(u);   // this account's own board, the same on all its devices
+    if (me !== u) return;
     try { profile = await C.getProfile(); } catch { profile = null; }
+    if (me !== u) return;
     if (profile) people()[u.email] = { name: profile.name, persona: profile.persona };
     renderAccountButton();
     if (!profile?.persona) { openSheet('persona'); return; }
