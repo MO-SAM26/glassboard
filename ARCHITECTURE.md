@@ -16,6 +16,7 @@ Run `npm test` after any change to sync, accounts or storage.
 | `share.js` | page | accounts UI, personas, `@` sharing, live shared lists |
 | `boardsync.js` | page | which board is open (per account) and syncing it across your devices |
 | `update.js` | page | update button and the required-update screen |
+| `admin.js` | page | usage check-ins, and the admin dashboard (admins only) |
 | `src/cloud-*.js` | page (bundled) | Firebase (and a localStorage stand-in for tests) behind one API: `window.Cloud` |
 | `src/persona.js` | page (bundled) | DiceBear avatars and moods |
 
@@ -49,6 +50,11 @@ lists/{listId}                  a shared list: { ownerUid, ownerEmail, members[]
                                   items: { <itemId>: { text, done, order, doneBy, doneAt } },
                                   createdAt, lastProgressAt, lastProgressBy }   (members only)
 meta/app                        { minVersion, message }  (anyone can read; edit in the console)
+meta/admins                     { emails: [...] }  admins only; admins add/remove others in the dashboard
+stats/{uid}                     usage check-ins (admins and the person only):
+                                  { email, name, verified, createdAt, firstSeen, lastSeen, listsOwned,
+                                    listsJoined, blocks, devices: { <deviceId>: { version, platform,
+                                    lastSeen, closed } } }
 ```
 
 Rules are in `firestore.rules`; paste them into Firebase console → Firestore → Rules → Publish after any change.
@@ -87,10 +93,18 @@ Changes go out at most every 300 ms and are applied the moment the cloud reports
 - **Mac**: the top bar shows **Download x.y.z**, which downloads the new `.dmg`. Silent self-updates on macOS need a paid Apple Developer ID.
 - **Forcing an update:** in Firebase console → Firestore → Data, create collection `meta`, document `app`, with field `minVersion` (string, e.g. `"1.4.0"`) and optionally `message` (string). Every running copy older than that immediately shows a full-screen "Please update" notice and stops syncing until updated. Remove the field (or lower it) to lift it.
 
+## Admin dashboard
+
+- Each signed-in copy checks in (`stats/{uid}`, one entry per computer) when it signs in, every 5 minutes, when its window gets focus again, and right before it quits or signs out (`closed: true`, so it stops showing as online).
+- "Online now" = a computer that checked in within 6 minutes and hasn't closed. "Active today / this week" use the latest check-in. Versions and Windows/Mac are counted per computer.
+- Admins are the confirmed emails in `meta/admins`. An admin can add or remove other admins in the dashboard, never themself, so the list can't end up empty. To recover if every admin loses access, edit `meta/admins` in the Firebase console.
+- Admins can't read anyone's board or private lists: the dashboard only shows check-ins and public profiles.
+- Accounts that never opened 1.4+ have no check-in; the complete sign-up list is in Firebase → Authentication.
+
 ## Releasing a version
 
 1. Bump `version` in `package.json`.
-2. `npm test` must pass (GitHub runs it too and won't publish a release if it fails).
+2. `npm test` must pass (GitHub runs it and the security-rules tests, `tests/rules.test.js`, and won't publish a release if either fails).
 3. Commit, then `git tag vX.Y.Z` and `git push origin main vX.Y.Z`.
 4. GitHub Actions builds both installers and publishes the Release with `latest.yml`, which existing copies pick up automatically.
 5. If old copies must not keep running (data format change), set `meta/app.minVersion`.
@@ -100,5 +114,5 @@ Changes go out at most every 300 ms and are applied the moment the cloud reports
 1. **New things on the board** = new `kind` in `boardsync.js` (`localDocs`, `applyDoc`, `removeDoc`), stored per account. Never put account data in `device.json` or in a shared location.
 2. **Changing the shape of a document**: bump `DOC_VERSION`, keep reading the old shape (see `normalizeDoc`), and if old copies would misbehave, raise `meta/app.minVersion` when releasing.
 3. **Changing the local file shape**: bump `schema` and migrate in `normalizeBoard` (renderer) / `storage.migrate` (main). Always write a backup before moving or replacing a board.
-4. Anything other people see goes through `lists` (shared, per-item fields) and needs a `firestore.rules` change; publish the rules before releasing the app that needs them.
+4. Anything other people see goes through `lists` (shared, per-item fields) and needs a `firestore.rules` change, with a case in `tests/rules.test.js`; publish the rules before releasing the app that needs them.
 5. Add a case to `tests/run.js` for every new sync path.

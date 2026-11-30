@@ -7,3 +7,4 @@ backups/
 *.LEGAL.txt
 .DS_Store
 tests/admin-dashboard.png
+tests/admin-dashboard-2.png

@@ -54,6 +54,7 @@
   window.addEventListener('beforeunload', () => { if (me) report(true); });
 
   async function onUser(u) {
+    if (!u || u.uid !== me?.uid) myName = '';   // never carry one account's name over to the next
     me = u || null;
     clearInterval(beat); beat = null;
     api.isAdmin = false;
@@ -63,7 +64,7 @@
     api.isAdmin = me.verified ? await C.isAdmin() : false;
     if (!api.isAdmin) close();
   }
-  function onProfile(p) { myName = p?.name || myName; }
+  function onProfile(p) { myName = p?.name || ''; }
 
   // ---------------- dashboard ----------------
   let el = null, unsubs = [], stats = null, profiles = null, admins = null, tick = null;

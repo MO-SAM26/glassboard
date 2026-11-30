@@ -216,12 +216,14 @@ app.whenReady().then(async () => {
     const kp = JSON.parse(await win.js(`JSON.stringify([...document.querySelectorAll('#admin .ad-kpi')].map(k=>k.querySelector('span').textContent+'='+k.querySelector('b').textContent))`));
     check('dashboard shows the counts', kp.length === 5 && kp[0] === 'Accounts=3' && kp.includes('Online now=1'), { kp, st: Object.values(JSON.parse(await win.js(`localStorage.getItem('mock:stats')`))).map((x) => x.email + ':' + Object.values(x.devices || {}).map((d) => d.platform + (d.closed ? '-closed' : '-open')).join(',')) });
     const rows = JSON.parse(await win.js(`JSON.stringify([...document.querySelectorAll('#admin .ad-tr:not(.head) .who b')].map(b=>b.textContent))`));
-    check('...and everyone in the people list', rows.length === 3 && rows.includes('Jordan Lee') && rows.includes('Alice'), rows);
+    check('...and everyone in the people list, each with their own name', rows.length === 3 && rows.includes('Jordan Lee') && rows.includes('Alice') && rows.includes('Test User'), rows);
     await win.js(`(()=>{ const i=document.querySelector('#admin .ad-add input'); i.value='ta@school.edu'; document.querySelector('#admin .ad-add').requestSubmit(); })()`);
     await sleep(600);
     check('an admin can add another admin', (await win.js(`JSON.parse(localStorage.getItem('mock:meta:admins')).emails.join()`)) === 'alice@school.edu,ta@school.edu');
     check('...and the dashboard lists them', (await win.js(`document.querySelectorAll('#admin .ad-admins .chip').length`)) === 2);
     fs.writeFileSync(path.join(__dirname, 'admin-dashboard.png'), (await win.w.webContents.capturePage()).toPNG());
+    await win.js(`document.querySelector('#admin .ad-body').scrollTop = 99999; 0`); await sleep(200);
+    fs.writeFileSync(path.join(__dirname, 'admin-dashboard-2.png'), (await win.w.webContents.capturePage()).toPNG());
     await win.js(`document.querySelector('#admin .ad-close').click(); 0`);
 
     // ======================================================================================

@@ -75,6 +75,14 @@ Every account has its **own** board. When you're signed in, your board (blocks, 
 
 To publish a new version: bump `version` in `package.json`, run `npm test`, commit, then `git tag vX.Y.Z` and `git push origin main vX.Y.Z`. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Admin dashboard
+
+Accounts listed as admins see **Admin dashboard** in their account menu (click your name, top right): how many accounts there are, who finished setup, who's active today / this week / online now, which versions and Windows/Mac computers are in use, shared lists, sign-ups per week, and a searchable list of everyone with their last-seen time and version.
+
+- Admins are listed in Firestore under `meta/admins` → `emails`. Add or remove admins from the dashboard (an admin can't remove themself). An admin must sign in with that exact email and confirm it.
+- Admins can't see anyone's board or private lists, only these usage numbers and names/personas.
+- Everyone's copy reports: name, email, when it was last open, its version, and Windows/Mac. Tell your students (the setup guide does).
+
 ## How sharing works
 
 - On first launch GlassBoard asks you to **sign in or create an account** with your email (school or personal), then sends a confirmation link. After confirming, you **pick a persona** (Cartoon, Pixel or Emoji).
