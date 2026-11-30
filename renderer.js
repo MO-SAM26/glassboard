@@ -271,13 +271,17 @@ function renderAtts(t) {
     grid.className = 'att-grid' + (imgs.length === 1 ? ' single' : '');
     for (const a of imgs) {
       const cell = document.createElement('div');
-      cell.className = 'att-img';
+      const st = hooks.attStatus?.(t, a) || '';
+      cell.className = 'att-img' + (st.startsWith('Uploading') ? ' uploading' : st.startsWith('Only you') ? ' localonly' : '');
       cell.dataset.id = a.id;
       cell.title = a.name + ' — click to preview';
       cell.innerHTML = `<img draggable="false" alt=""><button class="x" title="Remove">&times;</button>`;
       const img = cell.querySelector('img');
       img.addEventListener('load', drawLinks);
-      img.addEventListener('error', () => { cell.classList.add('missing'); cell.title = a.name + ' (on your other computer: files are not synced)'; });
+      img.addEventListener('error', () => {
+        if (a.shared) { cell.classList.add('loading'); cell.title = a.name + ' (downloading…)'; return; }   // shows once it's downloaded
+        cell.classList.add('missing'); cell.title = a.name + ' (on your other computer: files are not synced)';
+      });
       img.src = attUrl(a);
       cell.querySelector('.x').addEventListener('click', () => removeAtt(t, a));
       grid.appendChild(cell);
@@ -290,12 +294,13 @@ function renderAtts(t) {
     row.dataset.id = a.id;
     row.title = 'Click to open ' + a.name;
     const label = (a.ext || 'file').slice(0, 4).toUpperCase();
+    const status = hooks.attStatus?.(t, a) || '';   // shared lists: Uploading… / Downloading… / Only you
     row.innerHTML = `
       <span class="ficon" style="--fc:${FILE_COLORS[a.ext] || '#6b7280'}">${esc(label)}</span>
-      <span class="fmeta"><span class="fname">${esc(a.name)}</span><span class="fsize">${fmtSize(a.size || 0)}</span></span>
+      <span class="fmeta"><span class="fname">${esc(a.name)}</span><span class="fsize">${fmtSize(a.size || 0)}${status ? ' · ' + esc(status) : ''}</span></span>
       <button class="x" title="Remove">&times;</button>`;
     row.querySelector('.x').addEventListener('click', () => removeAtt(t, a));
-    window.board.attExists?.(a.stored).then((ok) => { if (!ok) { row.classList.add('missing'); row.title = a.name + ' is on your other computer (files are not synced)'; } });
+    if (!a.shared) window.board.attExists?.(a.stored).then((ok) => { if (!ok) { row.classList.add('missing'); row.title = a.name + ' is on your other computer (files are not synced)'; } });
     box.appendChild(row);
   }
 }
@@ -310,6 +315,7 @@ function addAtts(t, atts) {
 }
 
 function removeAtt(t, a) {
+  hooks.attRemoved?.(t, a);   // shared lists: removes it for everyone
   t.attachments = t.attachments.filter((x) => x.id !== a.id);
   window.board.deleteAtt(a.stored);
   if (!t.items.length && !t.attachments.length) t.items.push(newItem());
@@ -328,6 +334,14 @@ async function attachToSelectedOrNew(atts, cx, cy) {
     t = createTask(p.x - 40, p.y - 30, []);
   }
   addAtts(t, atts);
+}
+
+// a file shared on a list may not be on this computer yet: download it first
+async function openAtt(t, a) {
+  if (a.shared && hooks.fetchAtt && !(await window.board.attExists(a.stored))) {
+    if (!(await hooks.fetchAtt(t, a))) return;
+  }
+  if (a.image) openPreview(a); else window.board.openAtt(a.stored);
 }
 
 // full-size image preview
@@ -502,7 +516,7 @@ function onCardPointerDown(e, t, el) {
     if (moved) { save(); return; }
     const att = target.closest('.att-img, .att-file');
     const a = att && t.attachments.find((x) => x.id === att.dataset.id);
-    if (a) { if (a.image) openPreview(a); else window.board.openAtt(a.stored); }
+    if (a) openAtt(t, a);
     else if (editable) startEdit(editable, ev.clientX, ev.clientY);
   };
   track(move, up);

@@ -640,6 +640,7 @@
     out: (n) => [`${n} is out`, "They can't take part in this one"],
     back: (n) => [`${n} is back`],
     title: (n, t) => [`${n} renamed the list`, t.title],
+    file: (n, t) => { const f = (t.attachments || []).filter((a) => a.shared).sort((a, b) => (b.at || 0) - (a.at || 0))[0]; return [`${n} shared a file`, f?.name]; },
     edit: (n) => [`${n} edited the list`],
   };
   function remoteChange(t, ch, before) {

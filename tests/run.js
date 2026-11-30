@@ -31,7 +31,21 @@ ipcMain.on('win', () => {});
 ipcMain.on('open:external', () => {});
 ipcMain.handle('autostart:get', () => ({ available: false, enabled: false }));
 ipcMain.handle('att:base', () => 'file:///nowhere/');
-ipcMain.handle('att:exists', () => false);
+// each device has its own attachments folder (like a separate computer)
+const attDirOf = (e) => { const d = path.join(TMP, dev(e).name, 'attachments'); fs.mkdirSync(d, { recursive: true }); return d; };
+const attFile = (e, stored) => path.join(attDirOf(e), path.basename(String(stored)));
+ipcMain.handle('att:exists', (e, s) => fs.existsSync(attFile(e, s)));
+ipcMain.handle('att:read', (e, s) => (fs.existsSync(attFile(e, s)) ? fs.readFileSync(attFile(e, s)) : null));
+ipcMain.handle('att:write', (e, s, bytes) => { fs.writeFileSync(attFile(e, s), Buffer.from(bytes)); return true; });
+ipcMain.on('att:delete', (e, s) => { try { fs.rmSync(attFile(e, s), { force: true }); } catch {} });
+ipcMain.handle('att:importBuffer', (e, name, bytes) => {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const stored = id + '-' + name;
+  fs.writeFileSync(attFile(e, stored), Buffer.from(bytes));
+  const ext = path.extname(name).slice(1).toLowerCase();
+  return { id, name, stored, ext, size: bytes.length, image: ext === 'png' };
+});
+const attBytes = (D, stored) => { const p = path.join(TMP, D.name, 'attachments', path.basename(stored)); return fs.existsSync(p) ? fs.readFileSync(p) : null; };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -250,6 +264,28 @@ app.whenReady().then(async () => {
     await win.js(`document.getElementById('btn-bell').click(); 0`);
     check('...and the setting is remembered', (await win.js(`localStorage.getItem('gb-muted')`)) === '0');
 
+    // files on a shared list
+    const pdf = Buffer.from(Array.from({ length: 3000 }, (_, i) => (i * 7) % 256));
+    n0 = await notified();
+    const up = JSON.parse(await win.js(`(async()=>{ const t=${SH}; const a=await window.board.importBuffer('Western-Blotting.pdf', new Uint8Array(${JSON.stringify([...pdf])})); addAtts(t,[a]); return JSON.stringify(a); })()`));
+    await sleep(1500);
+    const jf = JSON.parse(await jordan.js(`JSON.stringify(${SH}.attachments)`));
+    const jbytes = attBytes(jordan, up.stored);
+    check('a PDF attached to a shared list reaches the classmate', jf.length === 1 && jf[0].name === 'Western-Blotting.pdf' && jf[0].shared && jf[0].parts === 3, jf);
+    check('...and is downloaded to their computer, byte for byte', !!jbytes && jbytes.equals(pdf), jbytes && jbytes.length);
+    check('...and to your other device', !!attBytes(mac, up.stored) && attBytes(mac, up.stored).equals(pdf));
+    check('...and shows as a normal file card (not "on your other computer")', await jordan.js(`(()=>{ const r=cards.get(${SH}.id).querySelector('.att-file'); return !!r && !r.classList.contains('missing') && r.querySelector('.fname').textContent==='Western-Blotting.pdf'; })()`));
+    await jordan.js(`(async()=>{ const t=${SH}; const a=await window.board.importBuffer('gel.png', new Uint8Array([137,80,78,71,1,2,3])); addAtts(t,[a]); })()`);
+    await sleep(1500);
+    check('a file the classmate adds reaches the owner, with a notification', (await win.js(`${SH}.attachments.filter(a=>a.shared).length`)) === 2 && (await notified()) > n0 && /shared a file/.test(await win.js('GBCollab._stats.last?.title || ""')), await win.js('JSON.stringify(GBCollab._stats.last)'));
+    await jordan.js(`(()=>{ const t=${SH}; removeAtt(t, t.attachments.find(a=>a.name==='Western-Blotting.pdf')); })()`);
+    await sleep(1500);
+    check('removing a file removes it for everyone, and its downloaded copy', !(await win.js(`${SH}.attachments.some(a=>a.name==='Western-Blotting.pdf')`)) && !attBytes(mac, up.stored) && !(await win.js(`Object.keys(localStorage).some(k=>k.includes('${up.id}'))`)));
+    await win.js(`(()=>{ addAtts(${SH}, [{ id:'big1', name:'huge.zip', stored:'big1-huge.zip', ext:'zip', size: 11*1024*1024 }]); })()`);
+    await sleep(1200);
+    check('a file over 10 MB stays on your computer, and says so', await win.js(`cards.get(${SH}.id).querySelector('.att-file[data-id=big1] .fsize').textContent.includes('Only you')`) && !(await jordan.js(`${SH}.attachments.some(a=>a.id==='big1')`)));
+    await win.js(`(()=>{ const t=${SH}; t.attachments=t.attachments.filter(a=>a.id!=='big1'); refresh(t); })()`);
+
     // a private block's date syncs between your own devices
     await win.js(`(()=>{ const t=state.tasks.find(t=>t.title==='Old note 1' || t.title==='Renamed on Windows'); t.when={mode:'range',start:'2026-12-03',end:'2026-12-05',time:''}; updateCard(t); save(); })()`);
     await sleep(900);
@@ -261,6 +297,7 @@ app.whenReady().then(async () => {
 
     await mac.js(`window.confirm=()=>true; deleteTask(state.tasks.find(t=>t.shared).id)`);
     await sleep(3500);
+    check('deleting a shared list deletes its files from the cloud', !(await win.js(`Object.keys(localStorage).some(k=>k.startsWith('mock:chunk:'))`)));
     check('deleting your shared list on one device removes it everywhere (no ghost copy)', !(await win.js(`state.tasks.some(t=>t.id.startsWith('sh-'))`)) && JSON.stringify(await win.titles()) === JSON.stringify(await mac.titles()), { win: await win.titles(), mac: await mac.titles() });
 
     // ======================================================================================

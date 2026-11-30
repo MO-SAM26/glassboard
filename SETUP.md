@@ -62,7 +62,7 @@ Every account has its **own** board. When you're signed in, your board (blocks, 
 
 - **Signed out**, GlassBoard shows a separate "this computer only" board. Signing out never leaves your tasks on screen, and another account never sees them.
 - The first time an account signs in on a computer that already has blocks, GlassBoard asks once: **Move into my account** or **Keep separate**.
-- **Attached files are not copied between computers** (that needs Firebase Storage on the paid "Blaze" plan). Blocks show "On your other computer" for files that live elsewhere.
+- **Files on your private blocks are not copied between computers.** Blocks show "On your other computer" for files that live elsewhere. Files on *shared* lists are copied to everyone (see How sharing works).
 - Before anything is moved or replaced, a copy is saved in the `backups` folder of GlassBoard's data folder.
 
 ## Updates
@@ -95,7 +95,8 @@ Accounts listed as admins see **Admin dashboard** in their account menu (click y
   - **sad** (💧): no progress for 6–24 hours
   - **angry** (stomps, 💢): no progress for more than a day
 - Only the owner can add or remove people (hover a name chip → ×) or delete the list for everyone. Others can **leave** a list by deleting its block.
-- Block position, size and colour are personal to each person's board. **Attachments and timers are not shared** (they stay on your computer).
+- Block position, size and colour are personal to each person's board. **Timers are not shared** (they stay on your computer).
+- **Files on a shared list are shared** (1.5.1): drop a PDF, photo or other file on a shared list and everyone on it gets a copy, downloaded once to their computer. Files up to 10 MB are shared; bigger ones stay on your computer and say "Only you". Anyone on the list can remove a file, which removes it for everyone. Files are stored in the same Firebase database (free plan: about 1 GB in total).
 - Everyone who signs up can find each other by name or email in the @ suggestions.
 
 ### Planning together (1.5)
@@ -106,7 +107,7 @@ Accounts listed as admins see **Admin dashboard** in their account menu (click y
 - **I'm out**: hover a shared list and click **I'm out** if you can't take part. Your chip fades for everyone and the chat says so. Click **I'm back** to undo it.
 - **Notifications**: when someone else changes a list you're on (ticks or adds a task, sets a date, answers the poll, says they're out, sends a message), you get a chime. If GlassBoard isn't in front, you also get a desktop notification. Mute everything with the **bell** in the top bar, or one list with the bell in its chat.
 
-To use these on a Firebase project you set up yourself, publish the 1.5 `firestore.rules` first.
+To use these on a Firebase project you set up yourself, publish the latest `firestore.rules` first.
 
 ---
 

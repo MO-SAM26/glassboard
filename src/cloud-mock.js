@@ -4,6 +4,10 @@
 export const DELETE = { __delete: true };
 const lower = (s) => String(s || '').trim().toLowerCase();
 export const emailKey = (e) => lower(e).split('.').join(',');
+export const FILE_CHUNK = 1024;   // tiny pieces, so tests cover files in several pieces
+export const FILE_MAX = 10 * 1024 * 1024;
+const b64 = (u8) => { let s = ''; for (const c of u8) s += String.fromCharCode(c); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const K = { users: 'mock:users', lists: 'mock:lists', accounts: 'mock:accounts' };
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const write = (k, v) => { localStorage.setItem(k, JSON.stringify(v)); bus.dispatchEvent(new Event(k)); };
@@ -28,7 +32,7 @@ export function createMockCloud() {
     kind: 'mock',
     available: true,
     DELETE,
-    emailKey,
+    emailKey, FILE_MAX,
     me,
     onUser(cb) { userCbs.add(cb); setTimeout(() => cb(current)); return () => userCbs.delete(cb); },
     async signUp(name, email, password) {
@@ -91,7 +95,33 @@ export function createMockCloud() {
     async addMembers(id, emails) { const l = read(K.lists); l[id].members = [...new Set([...l[id].members, ...emails.map(lower)])]; write(K.lists, l); },
     async removeMember(id, email) { const l = read(K.lists); l[id].members = l[id].members.filter((e) => e !== lower(email)); write(K.lists, l); },
     async leaveList(id) { return this.removeMember(id, current.email); },
-    async deleteList(id) { localStorage.removeItem('mock:msgs:' + id); const l = read(K.lists); delete l[id]; write(K.lists, l); },
+    async uploadFile(id, meta, bytes) {
+      const parts = Math.max(1, Math.ceil(bytes.length / FILE_CHUNK));
+      for (let n = 0; n < parts; n++) localStorage.setItem('mock:chunk:' + id + ':' + meta.id + '_' + n, b64(bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK)));
+      const l = read(K.lists); const x = l[id]; if (!x) return null;
+      const at = Date.now();
+      const entry = { name: meta.name, ext: meta.ext || '', size: bytes.length, image: !!meta.image, stored: meta.stored, parts, by: current.email, at };
+      (x.files ||= {})[meta.id] = entry;
+      x.lastChange = { by: current.email, at, what: 'file' };
+      write(K.lists, l);
+      return entry;
+    },
+    async downloadFile(id, f) {
+      const pieces = Array.from({ length: f.parts }, (_, n) => {
+        const s = localStorage.getItem('mock:chunk:' + id + ':' + f.id + '_' + n);
+        if (s == null) throw new Error('missing piece');
+        return unb64(s);
+      });
+      const out = new Uint8Array(pieces.reduce((a, p) => a + p.length, 0));
+      let o = 0; for (const p of pieces) { out.set(p, o); o += p.length; }
+      return out;
+    },
+    async deleteChunks(id, f) { for (let n = 0; n < (f.parts || 1); n++) localStorage.removeItem('mock:chunk:' + id + ':' + f.id + '_' + n); },
+    async deleteFile(id, f) {
+      const l = read(K.lists); if (l[id]?.files) { delete l[id].files[f.id]; write(K.lists, l); }
+      await this.deleteChunks(id, f);
+    },
+    async deleteList(id) { for (const f of Object.entries(read(K.lists)[id]?.files || {})) await this.deleteChunks(id, { id: f[0], ...f[1] }); localStorage.removeItem('mock:msgs:' + id); const l = read(K.lists); delete l[id]; write(K.lists, l); },
     async setOut(id, out) {
       const l = read(K.lists); const x = l[id]; if (!x) return;
       const set = new Set(x.out || []);

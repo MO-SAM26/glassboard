@@ -218,6 +218,12 @@ body.modal-open #topbar, body.modal-open #topbar * { -webkit-app-region: no-drag
 .att-img.missing::after { content: 'On your other computer'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #6b6b70; text-align: center; padding: 6px; }
 .att-file.missing { opacity: .55; }
 .att-file.missing .fsize::after { content: ' · on your other computer'; }
+.att-img.loading { min-height: 64px; background: rgba(120,120,128,.12); }
+.att-img.loading img { visibility: hidden; }
+.att-img.loading::after { content: 'Downloading…'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #6b6b70; }
+.att-img.uploading::before, .att-img.localonly::before { position: absolute; left: 6px; bottom: 6px; z-index: 1; padding: 2px 7px; border-radius: 99px; background: rgba(0,0,0,.55); color: #fff; font-size: 10.5px; }
+.att-img.uploading::before { content: 'Uploading…'; }
+.att-img.localonly::before { content: 'Only you (over 10 MB)'; }
 
 /* sync status dot on the account button */
 #btn-account .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: #34c759; margin-left: 2px; flex: none; }

@@ -55,8 +55,10 @@ lists/{listId}                  a shared list: { ownerUid, ownerEmail, members[]
                                   poll: { on, parts },                    slots = when's days (x am/pm/eve)
                                   votes: { <emailKey>: [slotId] },        emailKey = email with . → ,
                                   out: [emails],                          "I'm out"
-                                  lastChange: { by, at, what } }          who changed it last (notifications)
+                                  lastChange: { by, at, what },           who changed it last (notifications)
+                                  files: { <fileId>: { name, ext, size, image, stored, parts, by, at } } }
                                   (members only)
+lists/{listId}/chunks/{fileId}_{n}  a shared file's contents in pieces: { file, n, by, data (bytes, ≤ 700 KB) }
 lists/{listId}/messages/{id}    the list's chat: { by, text, at (server time), kind: msg|out|back|locked, edited }
 meta/app                        { minVersion, message }  (anyone can read; edit in the console)
 meta/admins                     { emails: [...] }  admins only; admins add/remove others in the dashboard
@@ -98,6 +100,7 @@ Changes go out at most every 300 ms and are applied the moment the cloud reports
 **Working together** (`collab.js`).
 
 - **Chat**: one per shared list, in `lists/{id}/messages`. The app watches the chat of every list you're in (last 300 messages) for unread counts and notifications. What you've read is remembered per computer (`state.chatRead`). You can edit or delete only your own messages; "+ Task" copies a message into the list. Deleting a list deletes its chat.
+- **Files**: attaching a file to a shared list uploads it (`share.js`, `uploadPending`) as pieces of up to 700 KB to `lists/{id}/chunks`, then adds it to `files` (pieces first, so nobody sees a file that isn't complete). Every member's copy downloads files it doesn't have into its own attachments folder (`fetchMissing`), using the uploader's stored file name. Max 10 MB a file (15 pieces, enforced by the rules); bigger files stay on the computer they were attached on. Pieces can't be changed, only deleted; removing a file or deleting the list deletes its pieces. Files on private blocks still stay on each computer.
 - **Dates**: `when` on the list (shared) or on the block (private, synced by `boardsync.js`).
 - **Poll**: when `poll.on`, each member taps slots; each person writes only `votes.<their emailKey>` (enforced by the rules). The owner can "Lock in" the best slot, which turns it into the due date.
 - **I'm out**: adds you to `out` (only yourself, enforced by the rules), clears your poll answers, and posts an "is out" line in the chat. Your chip fades for everyone; "I'm back" undoes it.

@@ -446,6 +446,7 @@
       createdAt: l.createdAt || Date.now(), lastProgressAt: l.lastProgressAt || null, lastProgressBy: l.lastProgressBy || null,
       out: l.out || [], votes: l.votes || {},
     };
+    syncFiles(t, l.files || {});
     const ch = l.lastChange;
     const seen = seenChange.get(l.id);
     seenChange.set(l.id, ch?.at || 0);
@@ -475,6 +476,7 @@
     clearTimeout(pushTimers.get(id));
     pushTimers.set(id, setTimeout(() => push(t), 350));
     updateCard(t);
+    uploadPending(t);   // newly attached files
   };
 
   async function push(t) {
@@ -520,6 +522,107 @@
     catch (ex) { toast("Couldn't sync that change. It will retry when you edit again."); synced.delete(id); console.warn(ex); }
   }
 
+  // ---------------- files on shared lists ----------------
+  // A file attached to a shared list is uploaded to the list (in pieces, up to 10 MB a file) and every
+  // member's copy downloads it once into its own attachments folder. In t.attachments these have
+  // { shared: true, parts }. Files over 10 MB stay on the computer they were attached on.
+  const xfer = new Map();       // attachment id -> 'up' | 'down' | 'failed'
+  const removing = new Set();   // attachment ids being removed for everyone
+  const retryAfter = new Map(); // attachment id -> time an upload may be tried again
+  const warnedBig = new Set();
+  const checked = new Set();    // stored names already looked for on this computer
+  const FILE_MAX = C.FILE_MAX || 10 * 1024 * 1024;
+  const tooBig = (a) => (a.size || 0) > FILE_MAX;
+  const canSync = (t) => !!(t.shared?.id && me?.verified && t.shared.account === me.email && !t.shared.pending);
+  const rerenderAtts = (t) => { if (cards.has(t.id)) { renderAtts(t); drawLinks(); } };
+
+  hooks.attStatus = (t, a) => {
+    if (!t.shared?.id) return '';
+    const x = xfer.get(a.id);
+    if (x === 'up') return 'Uploading…';
+    if (x === 'down') return 'Downloading…';
+    if (x === 'failed') return "Couldn't download, click to try again";
+    if (!a.shared && tooBig(a)) return 'Only you (over 10 MB)';
+    return '';
+  };
+
+  function syncFiles(t, files) {
+    const before = JSON.stringify(t.attachments || []);
+    const out = [];
+    for (const a of t.attachments || []) {
+      if (a.shared && !files[a.id] && xfer.get(a.id) !== 'up') { window.board.deleteAtt(a.stored); checked.delete(a.stored); continue; }   // someone removed it
+      out.push(a);
+    }
+    for (const [id, f] of Object.entries(files)) {
+      if (removing.has(id) || !f?.stored) continue;
+      const fields = { id, name: f.name || 'file', ext: f.ext || '', size: f.size || 0, image: !!f.image, stored: f.stored, parts: f.parts || 1, shared: true, by: f.by || null, at: f.at || 0 };
+      const a = out.find((x) => x.id === id);
+      if (a) Object.assign(a, fields); else out.push(fields);
+    }
+    t.attachments = out;
+    if (JSON.stringify(out) !== before) rerenderAtts(t);
+    fetchMissing(t);
+    uploadPending(t);
+  }
+
+  async function fetchAtt(t, a) {
+    const listId = t.shared?.id;
+    if (!listId || xfer.get(a.id) === 'down') return false;
+    xfer.set(a.id, 'down'); rerenderAtts(t);
+    try {
+      const bytes = await C.downloadFile(listId, a);
+      if (!(await window.board.writeAtt(a.stored, bytes))) throw new Error('could not save');
+      xfer.delete(a.id); rerenderAtts(t);
+      return true;
+    } catch (e) {
+      console.warn('file download failed', e?.code || e);
+      xfer.set(a.id, 'failed'); rerenderAtts(t);
+      return false;
+    }
+  }
+  hooks.fetchAtt = (t, a) => { if (xfer.get(a.id) === 'failed') xfer.delete(a.id); return fetchAtt(t, a); };
+
+  async function fetchMissing(t) {
+    for (const a of [...t.attachments]) {
+      if (!a.shared || xfer.has(a.id) || checked.has(a.stored)) continue;
+      checked.add(a.stored);
+      if (!(await window.board.attExists(a.stored))) await fetchAtt(t, a);
+    }
+  }
+
+  async function uploadPending(t) {
+    if (!canSync(t)) return;
+    const listId = t.shared.id;
+    for (const a of [...t.attachments]) {
+      if (a.shared || xfer.has(a.id) || (retryAfter.get(a.id) || 0) > Date.now()) continue;
+      if (tooBig(a)) {
+        if (!warnedBig.has(a.id)) { warnedBig.add(a.id); toast(`"${a.name}" is over 10 MB, so only you can see it`); }
+        continue;
+      }
+      xfer.set(a.id, 'up'); rerenderAtts(t);
+      try {
+        const bytes = await window.board.readAtt(a.stored);
+        if (bytes) {   // not on this computer: the computer that has it will upload it
+          const entry = await C.uploadFile(listId, a, new Uint8Array(bytes));
+          if (entry) { Object.assign(a, { shared: true, parts: entry.parts, by: entry.by, at: entry.at }); checked.add(a.stored); save(); }
+        }
+      } catch (e) {
+        console.warn('file upload failed', e?.code || e);
+        retryAfter.set(a.id, Date.now() + 60e3);
+        toast(`Couldn't share "${a.name}". It will try again in a minute.`);
+      }
+      xfer.delete(a.id); rerenderAtts(t);
+    }
+  }
+
+  hooks.attRemoved = (t, a) => {
+    if (!a.shared || !canSync(t)) return;
+    removing.add(a.id);
+    C.deleteFile(t.shared.id, a)
+      .catch((e) => { console.warn(e); toast(`Couldn't remove "${a.name}" for everyone.`); })
+      .finally(() => setTimeout(() => removing.delete(a.id), 3000));
+  };
+
   // ---------------- sharing ----------------
   async function addMember(t, email) {
     email = lower(email);
@@ -541,6 +644,7 @@
         delete t.shared.pending;
         synced.set(id, snap);
         save();
+        uploadPending(t);   // files already on the block
         toast(`Shared with ${displayName(email)}`);
       } else if (t.shared.owner === me.email) {
         if (t.shared.members.includes(email)) return;

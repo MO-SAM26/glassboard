@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, arrayRemove, arrayUnion, addDoc, deleteField } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, arrayRemove, arrayUnion, addDoc, deleteField, Bytes } = require('firebase/firestore');
 
 let passed = 0, failed = 0;
 async function t(name, fn) {
@@ -110,6 +110,23 @@ async function t(name, fn) {
   await t("a member cannot delete someone else's message", () => assertFails(deleteDoc(doc(bob, 'lists/L2/messages/m_alice'))));
   await t('you can delete your own message', () => assertSucceeds(deleteDoc(doc(bob, 'lists/L2/messages/m_bob'))));
   await t('the owner can delete any message (when deleting the list)', () => assertSucceeds(deleteDoc(doc(alice, 'lists/L2/messages/m_alice'))));
+
+  console.log('\nFiles on shared lists');
+  const piece = (by, file, n, size = 1000) => ({ file, n, by, data: Bytes.fromUint8Array(new Uint8Array(size)) });
+  const chunk = (db, id) => doc(db, 'lists/L2/chunks/' + id);
+  const fileEntry = { name: 'blot.pdf', ext: 'pdf', size: 1000, image: false, stored: 'f1-blot.pdf', parts: 1, by: 'bob@school.edu', at: 1 };
+  await t('a member uploads a piece of a file', () => assertSucceeds(setDoc(chunk(bob, 'f1_0'), piece('bob@school.edu', 'f1', 0))));
+  await t('...and lists the file on the list', () => assertSucceeds(updateDoc(L2(bob), { 'files.f1': fileEntry, lastChange: ch('bob@school.edu', 'file') })));
+  await t('another member downloads it', () => assertSucceeds(getDoc(chunk(alice, 'f1_0'))));
+  await t('a non-member cannot download it', () => assertFails(getDoc(chunk(eve, 'f1_0'))));
+  await t('a non-member cannot upload', () => assertFails(setDoc(chunk(eve, 'f9_0'), piece('eve@school.edu', 'f9', 0))));
+  await t('a piece cannot claim someone else uploaded it', () => assertFails(setDoc(chunk(bob, 'f2_0'), piece('alice@school.edu', 'f2', 0))));
+  await t('a piece must be named after its file and number', () => assertFails(setDoc(chunk(bob, 'other_0'), piece('bob@school.edu', 'f2', 0))));
+  await t('a piece over 700 KB is refused', () => assertFails(setDoc(chunk(bob, 'f3_0'), piece('bob@school.edu', 'f3', 0, 716801))));
+  await t('a file of more than 15 pieces (10 MB) is refused', () => assertFails(setDoc(chunk(bob, 'f4_15'), piece('bob@school.edu', 'f4', 15))));
+  await t('a piece cannot be changed once uploaded', () => assertFails(setDoc(chunk(bob, 'f1_0'), piece('bob@school.edu', 'f1', 0, 5))));
+  await t('a member removes a file', () => assertSucceeds(deleteDoc(chunk(alice, 'f1_0'))));
+  await t('a non-member cannot remove files', async () => { await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'lists/L2/chunks/f5_0'), piece('bob@school.edu', 'f5', 0))); return assertFails(deleteDoc(chunk(eve, 'f5_0'))); });
 
   console.log('\nProfiles');
   await t('a user saves their profile', () => assertSucceeds(setDoc(doc(alice, 'users/u_alice'), { email: 'alice@school.edu', name: 'Alice', nameLower: 'alice', persona: { style: 'emoji', seed: 'a' } })));

@@ -5,6 +5,8 @@
 //                  items: { [itemId]: { text, done, order, doneBy, doneAt } },
 //                  createdAt, lastProgressAt, lastProgressBy, updatedAt }
 //                  when, poll, votes: { <emailKey>: [slotIds] }, out: [emails], lastChange: { by, at, what } }
+//   lists/{id}.files: { [fileId]: { name, ext, size, image, stored, parts, by, at } }   files attached to the list
+//   lists/{id}/chunks/{fileId}_{n}  { file, n, by, data (bytes, up to 700 KB) }   the file's contents, in pieces
 //   lists/{id}/messages/{msgId}  { by, text, at, kind ('msg'|'out'|'back'), edited }   the list's chat
 //   users/{uid}/board/{docId}  your own board, one doc per block / arrow / timer (private to you)
 import { initializeApp } from 'firebase/app';
@@ -15,13 +17,16 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentSingleTabManager,
   doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy,
-  startAt, endAt, limit, limitToLast, addDoc, getDocs, onSnapshot, serverTimestamp, deleteField, arrayRemove, arrayUnion, writeBatch,
+  startAt, endAt, limit, limitToLast, addDoc, getDocs, onSnapshot, serverTimestamp, deleteField, arrayRemove, arrayUnion, writeBatch, Bytes,
 } from 'firebase/firestore';
 
 export const DELETE = { __delete: true };
 const lower = (s) => String(s || '').trim().toLowerCase();
 // an email as a map key (Firestore field paths can't contain dots)
 export const emailKey = (e) => lower(e).split('.').join(',');
+// shared files are stored in the database in pieces (Firestore documents hold at most 1 MB)
+export const FILE_CHUNK = 700 * 1024;
+export const FILE_MAX = 10 * 1024 * 1024;
 
 export function createFirebaseCloud(config) {
   let reportedOnce = false;
@@ -42,7 +47,7 @@ export function createFirebaseCloud(config) {
     kind: 'firebase',
     available: true,
     DELETE,
-    emailKey,
+    emailKey, FILE_MAX,
     me,
     onUser(cb) { return onAuthStateChanged(auth, (u) => cb(toUser(u))); },
 
@@ -138,7 +143,11 @@ export function createFirebaseCloud(config) {
     removeMember(id, email) { return updateDoc(doc(db, 'lists', id), { members: arrayRemove(lower(email)), updatedAt: serverTimestamp() }); },
     leaveList(id) { return updateDoc(doc(db, 'lists', id), { members: arrayRemove(me().email), updatedAt: serverTimestamp() }); },
     async deleteList(id) {
-      // the chat goes with the list (Firestore doesn't delete sub-collections by itself)
+      // the chat and the files go with the list (Firestore doesn't delete sub-collections by itself)
+      try {
+        const l = await getDoc(doc(db, 'lists', id));
+        for (const f of Object.values(l.data()?.files || {})) await this.deleteChunks(id, f);
+      } catch (e) { console.warn('file cleanup failed', e.code || e); }
       try {
         const snap = await getDocs(collection(db, 'lists', id, 'messages'));
         for (let i = 0; i < snap.docs.length; i += 400) {
@@ -159,6 +168,37 @@ export function createFirebaseCloud(config) {
     setMyVotes(id, slots) {
       const m = me();
       return updateDoc(doc(db, 'lists', id), { ['votes.' + emailKey(m.email)]: slots, lastChange: { by: m.email, at: Date.now(), what: 'vote' }, updatedAt: serverTimestamp() });
+    },
+
+    // ---- files attached to a shared list ----
+    // pieces first, then the entry in "files", so nobody ever sees a file whose pieces aren't there yet
+    async uploadFile(id, meta, bytes) {
+      const m = me();
+      const parts = Math.max(1, Math.ceil(bytes.length / FILE_CHUNK));
+      for (let n = 0; n < parts; n++) {
+        await setDoc(doc(db, 'lists', id, 'chunks', meta.id + '_' + n),
+          { file: meta.id, n, by: m.email, data: Bytes.fromUint8Array(bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK)) });
+      }
+      const at = Date.now();
+      const entry = { name: meta.name, ext: meta.ext || '', size: bytes.length, image: !!meta.image, stored: meta.stored, parts, by: m.email, at };
+      await updateDoc(doc(db, 'lists', id), { ['files.' + meta.id]: entry, lastChange: { by: m.email, at, what: 'file' }, updatedAt: serverTimestamp() });
+      return entry;
+    },
+    async downloadFile(id, f) {
+      const snaps = await Promise.all(Array.from({ length: f.parts }, (_, n) => getDoc(doc(db, 'lists', id, 'chunks', f.id + '_' + n))));
+      const pieces = snaps.map((s) => { if (!s.exists()) throw new Error('missing piece'); return s.data().data.toUint8Array(); });
+      const out = new Uint8Array(pieces.reduce((a, p) => a + p.length, 0));
+      let o = 0; for (const p of pieces) { out.set(p, o); o += p.length; }
+      return out;
+    },
+    async deleteChunks(id, f) {
+      const b = writeBatch(db);
+      for (let n = 0; n < (f.parts || 1); n++) b.delete(doc(db, 'lists', id, 'chunks', f.id + '_' + n));
+      await b.commit();
+    },
+    async deleteFile(id, f) {
+      await updateDoc(doc(db, 'lists', id), { ['files.' + f.id]: deleteField(), updatedAt: serverTimestamp() });
+      await this.deleteChunks(id, f);
     },
 
     // ---- a shared list's chat ----

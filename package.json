@@ -1,7 +1,7 @@
 {
   "name": "glassboard",
   "productName": "GlassBoard",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "A frosted-glass, infinite dot-grid task board with shared lists, timers and personas",
   "main": "main.js",
   "author": "GlassBoard",
@@ -48,11 +48,15 @@
       "vendor/*.bundle.js",
       "storage.js",
       "updater.js",
+      "glass.js",
       "update.js",
       "admin.js",
       "collab.js",
       "collab.css",
-      "package.json"
+      "package.json",
+      "!node_modules/koffi/{src,vendor,doc,lib}/**",
+      "!node_modules/koffi/build/koffi/!(win32_x64)/**",
+      "!node_modules/koffi/**/*.{lib,exp,md,d.ts}"
     ],
     "mac": {
       "target": [
@@ -100,6 +104,7 @@
     ]
   },
   "dependencies": {
-    "electron-updater": "6.6.2"
+    "electron-updater": "6.6.2",
+    "koffi": "2.16.4"
   }
 }

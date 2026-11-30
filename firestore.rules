@@ -6,7 +6,7 @@ rules_version = '2';
 // - Usage info (stats) and the admin list are readable only by admins (listed in meta/admins).
 // - A list is visible only to the emails in its `members`.
 // - Members can tick/edit tasks; only the owner can add/remove people or delete the list;
-//   anyone can remove themselves (leave).
+//   anyone can remove themselves (leave). Members share files (up to 10 MB each) on a list.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -108,15 +108,33 @@ service cloud.firestore {
           && request.resource.data.ownerEmail == resource.data.ownerEmail
           && myEmail() in request.resource.data.members
           && request.resource.data.members.size() <= 30)
-        // any member can edit the title, tasks, date and poll, answer the poll, and say they're out
+        // any member can edit the title, tasks, date and poll, answer the poll, say they're out, and add/remove files
         || changed().hasOnly(['title', 'items', 'updatedAt', 'lastProgressAt', 'lastProgressBy',
-                              'when', 'poll', 'votes', 'out', 'lastChange'])
+                              'when', 'poll', 'votes', 'out', 'lastChange', 'files'])
         // any member can leave
         || (changed().hasOnly(['members', 'updatedAt'])
             && request.resource.data.members.toSet() == resource.data.members.toSet().difference([myEmail()].toSet()))
       );
 
       allow delete: if verified() && isOwner();
+
+      // Files attached to the list, stored in pieces of up to 700 KB (a file is at most 10 MB = 15 pieces).
+      // Only members can read them; a piece can't be changed once written, only deleted.
+      match /chunks/{chunkId} {
+        function chunkList() { return get(/databases/$(database)/documents/lists/$(listId)).data; }
+        function chunkMember() { return verified() && myEmail() in chunkList().members; }
+        allow read: if chunkMember();
+        allow create: if chunkMember()
+          && request.resource.data.keys().hasOnly(['file', 'n', 'by', 'data'])
+          && request.resource.data.by == myEmail()
+          && request.resource.data.data is bytes && request.resource.data.data.size() <= 716800
+          && request.resource.data.n is int && request.resource.data.n >= 0 && request.resource.data.n < 15
+          && request.resource.data.file is string && request.resource.data.file.size() <= 40
+          && chunkId == request.resource.data.file + '_' + string(request.resource.data.n);
+        allow update: if false;
+        allow delete: if chunkMember()
+          || (verified() && exists(/databases/$(database)/documents/lists/$(listId)) && chunkList().ownerUid == request.auth.uid);
+      }
 
       // The list's chat. Only the list's members can read or write; you can edit or delete only your
       // own messages (the owner can also delete any, which happens when the list is deleted).

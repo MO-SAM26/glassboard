@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('board', {
   pickFiles: () => ipcRenderer.invoke('att:pick'),
   openAtt: (stored) => ipcRenderer.invoke('att:open', stored),
   attExists: (stored) => ipcRenderer.invoke('att:exists', stored),
+  readAtt: (stored) => ipcRenderer.invoke('att:read', stored),
+  writeAtt: (stored, bytes) => ipcRenderer.invoke('att:write', stored, bytes),
   revealAtt: (stored) => ipcRenderer.send('att:reveal', stored),
   deleteAtt: (stored) => ipcRenderer.send('att:delete', stored),
 });

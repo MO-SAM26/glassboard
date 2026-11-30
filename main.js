@@ -4,6 +4,7 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { createStorage, PROFILE_RE } = require('./storage');
 const { setupUpdates } = require('./updater');
+const { keepGlassWhenInactive } = require('./glass');
 
 const isMac = process.platform === 'darwin';
 const dataDir = () => app.getPath('userData');
@@ -52,6 +53,8 @@ function createWindow() {
       backgroundThrottling: false,   // it sits behind other windows: keep syncing and timers on time
     },
   });
+
+  if (!isMac) keepGlassWhenInactive(win);   // stay frosted when another window is in front
 
   win.loadFile(path.join(__dirname, 'index.html'));
   win.once('ready-to-show', () => win.show());
@@ -135,6 +138,21 @@ ipcMain.handle('att:pick', async () => {
   return r.canceled ? [] : importAll(r.filePaths);
 });
 ipcMain.handle('att:exists', (_e, stored) => fs.existsSync(attPath(stored)));
+// shared lists: read a file to upload it, and save a file another member shared (size-capped)
+const SHARE_MAX = 10 * 1024 * 1024;
+ipcMain.handle('att:read', (_e, stored) => {
+  const p = attPath(stored);
+  if (!fs.existsSync(p) || fs.statSync(p).size > SHARE_MAX) return null;
+  return fs.readFileSync(p);
+});
+ipcMain.handle('att:write', (_e, stored, bytes) => {
+  const buf = Buffer.from(bytes);
+  if (buf.length > SHARE_MAX) return false;
+  const p = attPath(stored);
+  fs.writeFileSync(p + '.part', buf);
+  fs.renameSync(p + '.part', p);
+  return true;
+});
 ipcMain.handle('att:open', (_e, stored) => shell.openPath(attPath(stored)));
 ipcMain.on('att:reveal', (_e, stored) => shell.showItemInFolder(attPath(stored)));
 ipcMain.on('att:delete', (_e, stored) => { try { fs.rmSync(attPath(stored), { force: true }); } catch {} });
