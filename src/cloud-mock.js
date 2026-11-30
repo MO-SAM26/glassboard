@@ -3,6 +3,7 @@
 // with each other and see changes live through `storage` events. Same API as cloud-firebase.js.
 export const DELETE = { __delete: true };
 const lower = (s) => String(s || '').trim().toLowerCase();
+export const emailKey = (e) => lower(e).split('.').join(',');
 const K = { users: 'mock:users', lists: 'mock:lists', accounts: 'mock:accounts' };
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const write = (k, v) => { localStorage.setItem(k, JSON.stringify(v)); bus.dispatchEvent(new Event(k)); };
@@ -27,6 +28,7 @@ export function createMockCloud() {
     kind: 'mock',
     available: true,
     DELETE,
+    emailKey,
     me,
     onUser(cb) { userCbs.add(cb); setTimeout(() => cb(current)); return () => userCbs.delete(cb); },
     async signUp(name, email, password) {
@@ -73,10 +75,10 @@ export function createMockCloud() {
       return () => bus.removeEventListener(K.lists, fire);
     },
     newListId() { return 'l' + Math.random().toString(36).slice(2, 10); },
-    async createList(id, { title, color, items, members }) {
+    async createList(id, { title, color, items, members, when = null, poll = null }) {
       const lists = read(K.lists);
       lists[id] = { ownerUid: current.uid, ownerEmail: current.email, members: [...new Set([current.email, ...members.map(lower)])],
-        title, color, items: items || {}, createdAt: Date.now(), lastProgressAt: null, lastProgressBy: null };
+        title, color, items: items || {}, when, poll, createdAt: Date.now(), lastProgressAt: null, lastProgressBy: null };
       write(K.lists, lists);
       return id;
     },
@@ -89,7 +91,33 @@ export function createMockCloud() {
     async addMembers(id, emails) { const l = read(K.lists); l[id].members = [...new Set([...l[id].members, ...emails.map(lower)])]; write(K.lists, l); },
     async removeMember(id, email) { const l = read(K.lists); l[id].members = l[id].members.filter((e) => e !== lower(email)); write(K.lists, l); },
     async leaveList(id) { return this.removeMember(id, current.email); },
-    async deleteList(id) { const l = read(K.lists); delete l[id]; write(K.lists, l); },
+    async deleteList(id) { localStorage.removeItem('mock:msgs:' + id); const l = read(K.lists); delete l[id]; write(K.lists, l); },
+    async setOut(id, out) {
+      const l = read(K.lists); const x = l[id]; if (!x) return;
+      const set = new Set(x.out || []);
+      if (out) { set.add(current.email); if (x.votes) delete x.votes[emailKey(current.email)]; } else set.delete(current.email);
+      x.out = [...set]; x.lastChange = { by: current.email, at: Date.now(), what: out ? 'out' : 'back' };
+      write(K.lists, l);
+    },
+    async setMyVotes(id, slots) {
+      const l = read(K.lists); const x = l[id]; if (!x) return;
+      (x.votes ||= {})[emailKey(current.email)] = slots;
+      x.lastChange = { by: current.email, at: Date.now(), what: 'vote' };
+      write(K.lists, l);
+    },
+    watchMessages(id, cb) {
+      const key = 'mock:msgs:' + id;
+      const fire = () => cb(Object.entries(read(key)).map(([mid, m]) => ({ id: mid, ...m })).sort((a, b) => a.at - b.at));
+      bus.addEventListener(key, fire); setTimeout(fire);
+      return () => bus.removeEventListener(key, fire);
+    },
+    async sendMessage(id, text, kind = 'msg') {
+      const key = 'mock:msgs:' + id; const m = read(key);
+      m['m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)] = { by: current.email, text: String(text).slice(0, 2000), kind, at: Date.now() };
+      write(key, m);
+    },
+    async editMessage(id, mid, text) { const key = 'mock:msgs:' + id; const m = read(key); if (m[mid]) { m[mid].text = text; m[mid].edited = Date.now(); write(key, m); } },
+    async deleteMessage(id, mid) { const key = 'mock:msgs:' + id; const m = read(key); delete m[mid]; write(key, m); },
 
     async reportStats(fields) {
       if (!current) return;

@@ -8,3 +8,6 @@ backups/
 .DS_Store
 tests/admin-dashboard.png
 tests/admin-dashboard-2.png
+tests/collab.png
+tests/collab-poll.png
+tests/collab-picker.png

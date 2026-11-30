@@ -81,21 +81,64 @@ service cloud.firestore {
         && myEmail() in request.resource.data.members
         && request.resource.data.members.size() <= 30;
 
-      allow update: if verified() && isMember() && (
+      // an email as a map key (dots aren't allowed in field paths): a.b@c.edu -> a,b@c,edu
+      function myKey() { return myEmail().replace('\\.', ','); }
+      function before(f, d) { return resource.data.get(f, d); }
+      function after(f, d) { return request.resource.data.get(f, d); }
+      // poll answers: you can only change your own
+      function onlyMyVote() {
+        return !('votes' in changed()) || after('votes', {}).diff(before('votes', {})).affectedKeys().hasOnly([myKey()]);
+      }
+      // "I'm out": you can only add or remove yourself
+      function onlyMeOut() {
+        return !('out' in changed()) || (
+          after('out', []).toSet().difference(before('out', []).toSet())
+            .union(before('out', []).toSet().difference(after('out', []).toSet())).hasOnly([myEmail()]));
+      }
+      // "who changed it last" (for notifications) must be you
+      function honestChange() {
+        return !('lastChange' in changed()) || (request.resource.data.lastChange.by == myEmail()
+          && request.resource.data.lastChange.keys().hasOnly(['by', 'at', 'what']));
+      }
+
+      allow update: if verified() && isMember() && honestChange() && onlyMyVote() && onlyMeOut() && (
         // the owner can change anything except who owns it
         (isOwner()
           && request.resource.data.ownerUid == resource.data.ownerUid
           && request.resource.data.ownerEmail == resource.data.ownerEmail
           && myEmail() in request.resource.data.members
           && request.resource.data.members.size() <= 30)
-        // any member can edit the title and tasks
-        || changed().hasOnly(['title', 'items', 'updatedAt', 'lastProgressAt', 'lastProgressBy'])
+        // any member can edit the title, tasks, date and poll, answer the poll, and say they're out
+        || changed().hasOnly(['title', 'items', 'updatedAt', 'lastProgressAt', 'lastProgressBy',
+                              'when', 'poll', 'votes', 'out', 'lastChange'])
         // any member can leave
         || (changed().hasOnly(['members', 'updatedAt'])
             && request.resource.data.members.toSet() == resource.data.members.toSet().difference([myEmail()].toSet()))
       );
 
       allow delete: if verified() && isOwner();
+
+      // The list's chat. Only the list's members can read or write; you can edit or delete only your
+      // own messages (the owner can also delete any, which happens when the list is deleted).
+      match /messages/{msgId} {
+        function list() { return get(/databases/$(database)/documents/lists/$(listId)).data; }
+        function member() { return verified() && myEmail() in list().members; }
+        function goodText(t) { return t is string && t.size() <= 2000; }
+
+        allow read: if member();
+        allow create: if member()
+          && request.resource.data.keys().hasOnly(['by', 'text', 'at', 'kind'])
+          && request.resource.data.by == myEmail()
+          && request.resource.data.at == request.time
+          && request.resource.data.kind in ['msg', 'out', 'back', 'locked']
+          && goodText(request.resource.data.text)
+          && (request.resource.data.kind != 'msg' || request.resource.data.text.size() > 0);
+        allow update: if member() && resource.data.by == myEmail()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'edited'])
+          && goodText(request.resource.data.text) && request.resource.data.text.size() > 0;
+        allow delete: if verified() && (resource.data.by == myEmail()
+          || (exists(/databases/$(database)/documents/lists/$(listId)) && list().ownerUid == request.auth.uid));
+      }
     }
   }
 }

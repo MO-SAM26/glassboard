@@ -66,7 +66,7 @@
   function blockData(t) {
     const d = { x: t.x, y: t.y, w: t.w, color: t.color ?? 0, attachments: clean(t.attachments || []) };
     if (t.shared?.id) d.shared = t.shared.id;
-    else { d.title = t.title || ''; d.items = (t.items || []).map((i) => ({ id: i.id, text: i.text || '', done: !!i.done })); }
+    else { d.title = t.title || ''; d.items = (t.items || []).map((i) => ({ id: i.id, text: i.text || '', done: !!i.done })); if (t.when) d.when = clean(t.when); }
     return d;
   }
   function localDocs() {
@@ -94,6 +94,7 @@
       if (t.shared) t.shared = null;
       t.title = d.title || '';
       t.items = (d.items || []).map((i) => ({ id: i.id, text: i.text || '', done: !!i.done }));
+      t.when = d.when || null;
     }
     migrate(t);
   }

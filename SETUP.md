@@ -98,6 +98,16 @@ Accounts listed as admins see **Admin dashboard** in their account menu (click y
 - Block position, size and colour are personal to each person's board. **Attachments and timers are not shared** (they stay on your computer).
 - Everyone who signs up can find each other by name or email in the @ suggestions.
 
+### Planning together (1.5)
+
+- **Chat**: a shared list has a chat button in its header (with a red count of unread messages). The chat opens next to the block. Messages show who wrote them, so nobody types their name. Hover a message to **+ Task** (copy it into the list), or to **Edit** / **Delete** your own.
+- **Dates**: hover a block and click **Add date**. Choose a **due date** (with quick picks like Tomorrow or Friday, and an optional time), a **date range**, or **pick days**. The chip turns orange when the date is close and red when it's overdue. On a shared list everyone sees the same date.
+- **"When are you free?" poll**: when picking a range or days on a shared list, tick **Ask everyone when they're free**, with whole days or morning/afternoon/evening. Everyone taps the times that work for them. The best slot gets a ★, and the owner can **Lock in** that slot as the date.
+- **I'm out**: hover a shared list and click **I'm out** if you can't take part. Your chip fades for everyone and the chat says so. Click **I'm back** to undo it.
+- **Notifications**: when someone else changes a list you're on (ticks or adds a task, sets a date, answers the poll, says they're out, sends a message), you get a chime. If GlassBoard isn't in front, you also get a desktop notification. Mute everything with the **bell** in the top bar, or one list with the bell in its chat.
+
+To use these on a Firebase project you set up yourself, publish the 1.5 `firestore.rules` first.
+
 ---
 
 ## Later: a phone app

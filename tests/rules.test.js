@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, arrayRemove } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, arrayRemove, arrayUnion, addDoc, deleteField } = require('firebase/firestore');
 
 let passed = 0, failed = 0;
 async function t(name, fn) {
@@ -30,6 +30,9 @@ async function t(name, fn) {
     await setDoc(doc(db, 'meta/app'), { minVersion: '1.0.0' });
     await setDoc(doc(db, 'users/u_alice/board/b_1'), { kind: 'block', data: { title: 'secret' } });
     await setDoc(doc(db, 'stats/u_bob'), { email: 'bob@school.edu', verified: true });
+    await setDoc(doc(db, 'lists/L2'), { ownerUid: 'u_alice', ownerEmail: 'alice@school.edu', members: ['alice@school.edu', 'bob@school.edu'], title: 'Western blot', items: {}, votes: {}, out: [] });
+    await setDoc(doc(db, 'lists/L2/messages/m_alice'), { by: 'alice@school.edu', text: 'hi', kind: 'msg', at: new Date() });
+    await setDoc(doc(db, 'lists/L2/messages/m_bob'), { by: 'bob@school.edu', text: 'hey', kind: 'msg', at: new Date() });
     await setDoc(doc(db, 'lists/L1'), { ownerUid: 'u_alice', ownerEmail: 'alice@school.edu', members: ['alice@school.edu', 'bob@school.edu'], title: 'Lab', items: {} });
   });
 
@@ -80,6 +83,33 @@ async function t(name, fn) {
   await t('a member can leave', () => assertSucceeds(updateDoc(doc(bob, 'lists/L1'), { members: arrayRemove('bob@school.edu') })));
   await t('a non-owner cannot delete it', () => assertFails(deleteDoc(doc(as('u_bob', 'bob@school.edu'), 'lists/L1'))));
   await t('the owner can delete it', () => assertSucceeds(deleteDoc(doc(alice, 'lists/L1'))));
+
+  console.log("\nWorking together (dates, poll, I'm out, chat)");
+  const L2 = (db) => doc(db, 'lists/L2');
+  const ch = (by, what) => ({ by, at: 1, what });
+  const eve = as('u_eve', 'eve@school.edu');
+  await t('a member sets the date and starts a poll', () => assertSucceeds(updateDoc(L2(bob), { when: { mode: 'days', days: ['2026-12-02', '2026-12-03'] }, poll: { on: true, parts: true }, lastChange: ch('bob@school.edu', 'date') })));
+  await t('a member answers the poll for themself', () => assertSucceeds(updateDoc(L2(bob), { 'votes.bob@school,edu': ['2026-12-02|am'], lastChange: ch('bob@school.edu', 'vote') })));
+  await t('...but cannot answer for someone else', () => assertFails(updateDoc(L2(bob), { 'votes.alice@school,edu': ['2026-12-02|am'] })));
+  await t("a member says \"I'm out\" (and their answers are cleared)", () => assertSucceeds(updateDoc(L2(bob), { out: arrayUnion('bob@school.edu'), 'votes.bob@school,edu': deleteField(), lastChange: ch('bob@school.edu', 'out') })));
+  await t("...and \"I'm back\"", () => assertSucceeds(updateDoc(L2(bob), { out: arrayRemove('bob@school.edu'), lastChange: ch('bob@school.edu', 'back') })));
+  await t('nobody can mark someone else as out', () => assertFails(updateDoc(L2(bob), { out: arrayUnion('alice@school.edu') })));
+  await t('not even the owner', () => assertFails(updateDoc(L2(alice), { out: arrayUnion('bob@school.edu') })));
+  await t('a change cannot claim to be from someone else', () => assertFails(updateDoc(L2(bob), { title: 'x', lastChange: ch('alice@school.edu', 'title') })));
+  await t('a non-member cannot change the date', () => assertFails(updateDoc(L2(eve), { when: null })));
+  const msgs = (db) => collection(db, 'lists/L2/messages');
+  await t('a member reads the chat', () => assertSucceeds(getDocs(msgs(bob))));
+  await t('a non-member cannot read the chat', () => assertFails(getDocs(msgs(eve))));
+  await t('a member sends a message', () => assertSucceeds(addDoc(msgs(bob), { by: 'bob@school.edu', text: 'Thursday works', kind: 'msg', at: serverTimestamp() })));
+  await t('...but not as someone else', () => assertFails(addDoc(msgs(bob), { by: 'alice@school.edu', text: 'x', kind: 'msg', at: serverTimestamp() })));
+  await t('...nor with a made-up time', () => assertFails(addDoc(msgs(bob), { by: 'bob@school.edu', text: 'x', kind: 'msg', at: new Date(0) })));
+  await t('...nor empty', () => assertFails(addDoc(msgs(bob), { by: 'bob@school.edu', text: '', kind: 'msg', at: serverTimestamp() })));
+  await t('a non-member cannot send', () => assertFails(addDoc(msgs(eve), { by: 'eve@school.edu', text: 'x', kind: 'msg', at: serverTimestamp() })));
+  await t('you can edit your own message', () => assertSucceeds(updateDoc(doc(bob, 'lists/L2/messages/m_bob'), { text: 'hey!', edited: 5 })));
+  await t("...but not someone else's", () => assertFails(updateDoc(doc(bob, 'lists/L2/messages/m_alice'), { text: 'changed', edited: 5 })));
+  await t("a member cannot delete someone else's message", () => assertFails(deleteDoc(doc(bob, 'lists/L2/messages/m_alice'))));
+  await t('you can delete your own message', () => assertSucceeds(deleteDoc(doc(bob, 'lists/L2/messages/m_bob'))));
+  await t('the owner can delete any message (when deleting the list)', () => assertSucceeds(deleteDoc(doc(alice, 'lists/L2/messages/m_alice'))));
 
   console.log('\nProfiles');
   await t('a user saves their profile', () => assertSucceeds(setDoc(doc(alice, 'users/u_alice'), { email: 'alice@school.edu', name: 'Alice', nameLower: 'alice', persona: { style: 'emoji', seed: 'a' } })));

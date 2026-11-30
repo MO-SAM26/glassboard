@@ -308,6 +308,7 @@
     if (!u || !u.verified) {
       profile = null;
       stopWatching();
+      window.GBCollab?.reset();
       renderAccountButton();
       await window.BoardSync?.enterGuest();
       if (me !== u) return;
@@ -346,6 +347,7 @@
 
   const goneTimers = new Map();  // block -> timer (see "Lists that disappeared")
   const lastLists = new Map();   // listId -> latest list data (for blocks that board sync adds)
+  const seenChange = new Map();  // listId -> lastChange.at already seen (only newer changes notify)
   hooks.fillShared = (t) => { const l = t.shared?.id && lastLists.get(t.shared.id); if (l && me) applyRemote(t, l); };
 
   function onLists(lists, { fromCache }) {
@@ -360,7 +362,10 @@
         t = createTask(p.x, p.y, []);
         t.shared = { id: l.id, account: me.email };
         renameTask(t.id, 'sh-' + l.id);
-        if (l.ownerEmail !== me.email) toast(`${displayName(l.ownerEmail)} shared "${l.title || 'a list'}" with you`);
+        if (l.ownerEmail !== me.email) {
+          toast(`${displayName(l.ownerEmail)} shared "${l.title || 'a list'}" with you`);
+          if (!fromCache) window.GBCollab?.notify(l.id, `${displayName(l.ownerEmail)} shared a list with you`, l.title || 'A shared list');
+        }
       }
       applyRemote(t, l);
     }
@@ -385,6 +390,7 @@
       }
     }
     for (const id of [...lastLists.keys()]) if (!ids.has(id)) lastLists.delete(id);
+    window.GBCollab?.lists(lists);
     watchPeople();
   }
 
@@ -419,6 +425,8 @@
   function snapshotOf(t) {
     return {
       title: t.title || '',
+      when: JSON.stringify(t.when || null),
+      poll: JSON.stringify(t.poll || null),
       items: Object.fromEntries(t.items.map((it, i) => [it.id, { text: it.text || '', done: !!it.done, order: i, doneBy: it.doneBy || null, doneAt: it.doneAt || null }])),
     };
   }
@@ -428,12 +436,20 @@
     if (isEditing(t) || pushTimers.has(l.id)) { t._pendingRemote = l; return; }
     t._pendingRemote = null;
     const prevProgress = t.shared?.lastProgressAt || 0;
+    const before = { items: t.items || [], title: t.title, when: JSON.stringify(t.when || null), poll: JSON.stringify(t.poll || null) };
     t.title = l.title || '';
     t.items = itemsFrom(l);
+    t.when = l.when || null;
+    t.poll = l.poll || null;
     t.shared = {
       id: l.id, account: me.email, owner: l.ownerEmail, members: l.members || [],
       createdAt: l.createdAt || Date.now(), lastProgressAt: l.lastProgressAt || null, lastProgressBy: l.lastProgressBy || null,
+      out: l.out || [], votes: l.votes || {},
     };
+    const ch = l.lastChange;
+    const seen = seenChange.get(l.id);
+    seenChange.set(l.id, ch?.at || 0);
+    if (ch && seen !== undefined && ch.at > seen && ch.by && ch.by !== me.email) window.GBCollab?.remoteChange(t, ch, before);
     synced.set(l.id, snapshotOf(t));
     const el = cards.get(t.id);
     if (el) {
@@ -444,7 +460,6 @@
     }
     if (l.lastProgressAt && l.lastProgressAt > prevProgress && l.lastProgressBy && l.lastProgressBy !== me.email && prevProgress) {
       celebrate(t);
-      toast(`${displayName(l.lastProgressBy)} finished a task in "${t.title || 'a shared list'}"`);
     }
     save();
   }
@@ -466,7 +481,7 @@
     const id = t.shared?.id;
     pushTimers.delete(id);
     if (!id) return;
-    const prev = synced.get(id) || { title: '', items: {} };
+    const prev = synced.get(id) || { title: '', when: 'null', poll: 'null', items: {} };
     const now = Date.now();
     // stamp who ticked what, and when
     for (const it of t.items) {
@@ -477,21 +492,28 @@
     const cur = snapshotOf(t);
     const fields = {};
     let progressed = false;
-    if (cur.title !== prev.title) fields.title = cur.title;
+    let what = null;
+    if (cur.title !== prev.title) { fields.title = cur.title; what = 'title'; }
+    if (cur.when !== prev.when) { fields.when = t.when || null; what = 'date'; }
+    if (cur.poll !== prev.poll) { fields.poll = t.poll || null; what = what || 'poll'; }
     for (const [iid, v] of Object.entries(cur.items)) {
       const p = prev.items[iid];
       if (!p || p.text !== v.text || p.done !== v.done || p.order !== v.order) {
         fields['items.' + iid] = v;
         if (v.done && !p?.done) progressed = true;
+        what = !p ? (v.text ? 'add' : what || 'edit') : what || 'edit';
       }
     }
-    for (const iid of Object.keys(prev.items)) if (!cur.items[iid]) fields['items.' + iid] = C.DELETE;
+    for (const iid of Object.keys(prev.items)) if (!cur.items[iid]) { fields['items.' + iid] = C.DELETE; what = what || 'edit'; }
+    if (progressed) what = 'tick';
     if (progressed) {
       fields.lastProgressAt = now; fields.lastProgressBy = me.email;
       t.shared.lastProgressAt = now; t.shared.lastProgressBy = me.email;
       celebrate(t);
     }
     if (!Object.keys(fields).length) return;
+    fields.lastChange = { by: me.email, at: now, what: what || 'edit' };
+    seenChange.set(id, now);
     synced.set(id, cur);
     updateCard(t);
     try { await C.patchList(id, fields); }
@@ -515,7 +537,7 @@
         renameTask(t.id, 'sh-' + id);
         updateCard(t);
         const snap = snapshotOf(t);
-        await C.createList(id, { title: snap.title, color: t.color, items: snap.items, members: [email] });
+        await C.createList(id, { title: snap.title, color: t.color, items: snap.items, members: [email], when: t.when || null, poll: t.poll || null });
         delete t.shared.pending;
         synced.set(id, snap);
         save();
@@ -575,6 +597,7 @@
     titleEl.addEventListener('input', () => mentionCheck(t, titleEl));
     titleEl.addEventListener('keydown', (e) => onMentionKey(e, t, titleEl), true);
     titleEl.addEventListener('blur', () => setTimeout(() => { hidePop(); commitMentions(t, titleEl); }, 150));
+    window.GBCollab?.rendered(t, el);
   };
 
   function caretOffset(node) {
@@ -704,7 +727,7 @@
     if (!top || !mem) return;
     const sh = t.shared;
     el.classList.toggle('shared', !!sh?.id);
-    if (!sh?.id) { top.hidden = true; mem.hidden = true; return; }
+    if (!sh?.id) { top.hidden = true; mem.hidden = true; window.GBCollab?.updated(t, el); return; }
     const owner = sh.owner || me?.email;
     const ownerP = personOf(owner);
     const done = t.items.filter((i) => i.done).length;
@@ -719,17 +742,21 @@
     top.title = `${owner === me?.email ? 'You' : displayName(owner)} (${MOOD_TEXT[mood]})`;
 
     const members = sh.members || [];
-    const sig = members.join(',') + '|' + members.map((e) => personOf(e).persona?.seed || '').join(',') + '|' + (owner === me?.email);
+    const out = sh.out || [];
+    const sig = members.join(',') + '|' + members.map((e) => personOf(e).persona?.seed || '').join(',') + '|' + (owner === me?.email) + '|' + out.join(',');
     if (mem.dataset.sig !== sig) {
       mem.dataset.sig = sig;
       mem.innerHTML = members.map((email) => `
-        <span class="chip" title="${esc(displayName(email))} (${esc(email)})${email === owner ? ' · owner' : ''}">
+        <span class="chip${out.includes(email) ? ' out' : ''}" title="${esc(displayName(email))} (${esc(email)})${email === owner ? ' · owner' : ''}${out.includes(email) ? ' · out: not available' : ''}">
           ${avatarHTML(email, 'neutral')}<span class="chip-name">${esc(email === me?.email ? 'You' : displayName(email))}</span>
           ${owner === me?.email && email !== owner ? `<button class="chip-x" data-email="${esc(email)}" title="Stop sharing with this person">&times;</button>` : ''}
-        </span>`).join('');
+        </span>`).join('') + (me && members.includes(me.email)
+          ? `<button class="chip out-btn${out.includes(me.email) ? ' back' : ''}" title="${out.includes(me.email) ? "Tell everyone you're available again" : "Tell everyone you can't take part in this one"}">${out.includes(me.email) ? "I'm back" : "I'm out"}</button>` : '');
+      mem.querySelector('.out-btn')?.addEventListener('click', (e) => { e.stopPropagation(); window.GBCollab?.toggleOut(t); });
       mem.querySelectorAll('.chip-x').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); removeMember(t, b.dataset.email); }));
     }
     mem.hidden = false;
+    window.GBCollab?.updated(t, el);
   };
 
   function celebrate(t) {
@@ -743,6 +770,12 @@
 
   function refreshAllShared() { for (const t of state.tasks) if (cards.has(t.id)) updateCard(t); }
   setInterval(refreshAllShared, 60e3);   // moods drift with time (sad after 6 h, angry after a day)
+
+  window.GBShare = {
+    me: () => me, personOf, displayName, avatarHTML, toast, celebrate,
+    pushNow: (t) => hooks.changed(t),
+    seenChange,
+  };
 
   // ---------------- start ----------------
   renderAccountButton();

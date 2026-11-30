@@ -17,6 +17,7 @@ Run `npm test` after any change to sync, accounts or storage.
 | `boardsync.js` | page | which board is open (per account) and syncing it across your devices |
 | `update.js` | page | update button and the required-update screen |
 | `admin.js` | page | usage check-ins, and the admin dashboard (admins only) |
+| `collab.js` | page | chat on shared lists, dates and the date picker, the "when are you free?" poll, "I'm out", notifications (sound + desktop) and mute |
 | `src/cloud-*.js` | page (bundled) | Firebase (and a localStorage stand-in for tests) behind one API: `window.Cloud` |
 | `src/persona.js` | page (bundled) | DiceBear avatars and moods |
 
@@ -48,7 +49,15 @@ users/{uid}/board/{docId}       your own board, private to you
     doc    = { kind: 'block'|'link'|'timer', data: {...}, v: 1, at: <ms>, dev: <deviceId> }
 lists/{listId}                  a shared list: { ownerUid, ownerEmail, members[], title,
                                   items: { <itemId>: { text, done, order, doneBy, doneAt } },
-                                  createdAt, lastProgressAt, lastProgressBy }   (members only)
+                                  createdAt, lastProgressAt, lastProgressBy,
+                                  when: { mode: 'due', date, time } | { mode: 'range', start, end, time }
+                                        | { mode: 'days', days: [] },      dates are 'YYYY-MM-DD'
+                                  poll: { on, parts },                    slots = when's days (x am/pm/eve)
+                                  votes: { <emailKey>: [slotId] },        emailKey = email with . → ,
+                                  out: [emails],                          "I'm out"
+                                  lastChange: { by, at, what } }          who changed it last (notifications)
+                                  (members only)
+lists/{listId}/messages/{id}    the list's chat: { by, text, at (server time), kind: msg|out|back|locked, edited }
 meta/app                        { minVersion, message }  (anyone can read; edit in the console)
 meta/admins                     { emails: [...] }  admins only; admins add/remove others in the dashboard
 stats/{uid}                     usage check-ins (admins and the person only):
@@ -85,6 +94,14 @@ Changes go out at most every 300 ms and are applied the moment the cloud reports
 | owner deletes the list | it disappears everywhere for the owner; others keep it as an ordinary block |
 | a member leaves (deletes the block) | removed from `members`; gone from all their devices |
 | removed from a list on one of your devices | remembered in `sync.dismissed` so another device's late snapshot can't add it back |
+
+**Working together** (`collab.js`).
+
+- **Chat**: one per shared list, in `lists/{id}/messages`. The app watches the chat of every list you're in (last 300 messages) for unread counts and notifications. What you've read is remembered per computer (`state.chatRead`). You can edit or delete only your own messages; "+ Task" copies a message into the list. Deleting a list deletes its chat.
+- **Dates**: `when` on the list (shared) or on the block (private, synced by `boardsync.js`).
+- **Poll**: when `poll.on`, each member taps slots; each person writes only `votes.<their emailKey>` (enforced by the rules). The owner can "Lock in" the best slot, which turns it into the due date.
+- **I'm out**: adds you to `out` (only yourself, enforced by the rules), clears your poll answers, and posts an "is out" line in the chat. Your chip fades for everyone; "I'm back" undoes it.
+- **Notifications**: every list write by the app sets `lastChange: { by, at, what }`. Other members' copies compare it with what they last saw. If it's someone else's newer change, they show a toast, play a chime, and show a desktop notification when GlassBoard isn't in front. New chat messages do the same. The bell in the top bar mutes everything on that computer (`localStorage gb-muted`); the bell in a chat mutes that list (`state.mutedLists`). Someone who is out gets only chat messages from that list.
 
 ## Updates
 

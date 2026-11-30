@@ -1,7 +1,7 @@
 {
   "name": "glassboard",
   "productName": "GlassBoard",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "A frosted-glass, infinite dot-grid task board with shared lists, timers and personas",
   "main": "main.js",
   "author": "GlassBoard",
@@ -50,6 +50,8 @@
       "updater.js",
       "update.js",
       "admin.js",
+      "collab.js",
+      "collab.css",
       "package.json"
     ],
     "mac": {

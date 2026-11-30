@@ -183,7 +183,81 @@ app.whenReady().then(async () => {
     await jordan.js(`(()=>{ const t=state.tasks.find(t=>t.shared); t.items[0].done=true; refresh(t); })()`);
     await sleep(1000);
     check('the classmate\'s tick shows on both of Alice\'s devices', await win.js(`state.tasks.find(t=>t.shared).items[0].doneBy==='jlee@school.edu'`) && await mac.js(`state.tasks.find(t=>t.shared).items[0].done===true`));
+
+    // ======================================================================================
+    section('Working together: chat, dates, poll, I\'m out, notifications');
+    const SH = `state.tasks.find(t=>t.shared)`;
+    const notified = () => win.js(`GBCollab._stats.notified`);
+    let n0 = await notified();
+    await jordan.js(`(()=>{ cards.get(${SH}.id).querySelector('.chat-btn').click(); const i=document.querySelector('.chat textarea'); i.value='I can do Thursday'; document.querySelector('.chat .ch-form').requestSubmit(); })()`);
+    await sleep(900);
+    check('a chat message reaches the other members, with who sent it', await win.js(`(()=>{ const t=${SH}; return cards.get(t.id).querySelector('.chat-btn .badge').textContent==='1'; })()`) && (await mac.js(`[...document.querySelectorAll('.chat-btn .badge')].some(b=>!b.hidden && b.textContent==='1')`)));
+    check('...and plays the notification for them', (await notified()) === n0 + 1, { n0, now: await notified(), last: await win.js('GBCollab._stats.last') });
+    await win.js(`cards.get(${SH}.id).querySelector('.chat-btn').click(); 0`); await sleep(300);
+    check('opening the chat shows the message with the sender\'s name and clears the badge', await win.js(`(()=>{ const m=document.querySelector('.chat .ch-msg:not(.mine)'); return !!m && m.querySelector('.ch-name').textContent==='Jordan Lee' && m.querySelector('.ch-text').textContent==='I can do Thursday' && cards.get(${SH}.id).querySelector('.chat-btn .badge').hidden; })()`));
+    await win.js(`(()=>{ const i=document.querySelector('.chat textarea'); i.value='Great, see you then'; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); })()`);
+    await sleep(900);
+    check('a reply sent with Enter reaches the classmate', await jordan.js(`[...document.querySelectorAll('.chat .ch-msg:not(.mine) .ch-text')].some(e=>e.textContent==='Great, see you then')`));
+    await jordan.js(`(()=>{ const m=[...document.querySelectorAll('.chat .ch-msg.mine')].pop(); m.querySelector('[data-a=edit]').click(); const e=document.querySelector('.chat .ch-edit'); e.value='I can do Thursday after 1'; e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); })()`);
+    await sleep(900);
+    check('editing your own message updates it for everyone (marked edited)', await win.js(`(()=>{ const m=document.querySelector('.chat .ch-msg:not(.mine)'); return m.querySelector('.ch-text').textContent==='I can do Thursday after 1' && m.querySelector('.ch-meta').textContent.includes('edited'); })()`));
+    await jordan.js(`(()=>{ const i=document.querySelector('.chat textarea'); i.value='Bring the gel'; document.querySelector('.chat .ch-form').requestSubmit(); })()`);
+    await sleep(900);
+    await win.js(`(()=>{ const m=[...document.querySelectorAll('.chat .ch-msg:not(.mine)')].find(m=>m.querySelector('.ch-text').textContent==='Bring the gel'); m.querySelector('[data-a=task]').click(); })()`);
+    await sleep(900);
+    check('"+ Task" turns a message into a task on the list, for everyone', await jordan.js(`${SH}.items.some(i=>i.text==='Bring the gel')`));
+    await jordan.js(`(()=>{ window.confirm=()=>true; const m=[...document.querySelectorAll('.chat .ch-msg.mine')].find(m=>m.querySelector('.ch-text').textContent==='Bring the gel'); m.querySelector('[data-a=del]').click(); })()`);
+    await sleep(900);
+    check('deleting your own message removes it for everyone', !(await win.js(`[...document.querySelectorAll('.chat .ch-text')].some(e=>e.textContent==='Bring the gel')`)));
+    check('only your own messages can be edited or deleted', await win.js(`!document.querySelector('.chat .ch-msg:not(.mine) [data-a=edit]') && !!document.querySelector('.chat .ch-msg.mine [data-a=edit]')`));
+
+    // dates + poll, picked with the date picker
+    await win.js(`(()=>{ cards.get(${SH}.id).querySelector('.when-chip').click(); document.querySelector('#when-pop [data-m=days]').click(); const ds=[...document.querySelectorAll('#when-pop .wp-grid .d')].slice(-3); ds.forEach(d=>document.querySelector('#when-pop [data-d="'+d.dataset.d+'"]').click()); document.querySelector('#when-pop [data-a=poll]').click(); })()`); await sleep(300);
+    fs.writeFileSync(path.join(__dirname, 'collab-picker.png'), (await win.w.webContents.capturePage()).toPNG());
+    await win.js(`document.querySelector('#when-pop [data-a=cancel]').click(); 0`);
+    await win.js(`(()=>{ cards.get(${SH}.id).querySelector('.when-chip').click(); })()`); await sleep(150);
+    await win.js(`(()=>{ const p=document.getElementById('when-pop'); p.querySelector('[data-m=days]').click(); const ds=[...p.querySelectorAll('.wp-grid .d')].slice(-2); ds.forEach(d=>document.getElementById('when-pop').querySelector('[data-d="'+d.dataset.d+'"]').click()); document.getElementById('when-pop').querySelector('[data-a=poll]').click(); document.getElementById('when-pop').querySelector('[data-a=done]').click(); })()`);
+    await sleep(1000);
+    const jw = JSON.parse(await jordan.js(`JSON.stringify({when:${SH}.when, poll:${SH}.poll, cells:document.querySelectorAll('.poll .pc').length, chip:cards.get(${SH}.id).querySelector('.when-chip').textContent})`));
+    check('picking days with "ask everyone" shows the dates and a poll on the classmate\'s block', jw.when?.mode === 'days' && jw.when.days.length === 2 && jw.poll?.on && jw.cells === 6 && jw.chip.length > 4, jw);
+    n0 = await notified();
+    await jordan.js(`document.querySelector('.poll .pc').click(); 0`);
+    await sleep(1200);
+    const votes = JSON.parse(await win.js(`JSON.stringify(${SH}.shared.votes)`));
+    check('the classmate\'s answer shows up, and the best time is marked', (votes['jlee@school,edu'] || []).length === 1 && await win.js(`!!document.querySelector('.poll .pc.best')`), votes);
+    check('...and notifies the owner', (await notified()) > n0);
+    fs.writeFileSync(path.join(__dirname, 'collab-poll.png'), (await jordan.w.webContents.capturePage()).toPNG());
+    await win.js(`document.querySelector('.poll .lock').click(); 0`);
+    await sleep(1000);
+    check('the owner locks in the best time: it becomes the date for everyone', await jordan.js(`${SH}.when?.mode==='due' && !${SH}.poll && !document.querySelector('.poll .pc')`));
+
+    // I'm out
+    n0 = await notified();
+    await jordan.js(`document.querySelector('.members .out-btn').click(); 0`);
+    await sleep(1000);
+    check('"I\'m out" shows on everyone\'s copy (faded chip) and in the chat', await win.js(`${SH}.shared.out.includes('jlee@school.edu') && !!document.querySelector('.members .chip.out') && !!document.querySelector('.chat .ch-sys.out')`));
+    check('...and notifies the others', (await notified()) > n0);
+    await jordan.js(`document.querySelector('.members .out-btn.back').click(); 0`);
+    await sleep(1000);
+    check('"I\'m back" undoes it', await win.js(`!${SH}.shared.out.includes('jlee@school.edu') && !document.querySelector('.members .chip.out')`));
+
+    // mute
+    await win.js(`document.getElementById('btn-bell').click(); 0`);
+    n0 = await notified();
+    await jordan.js(`(()=>{ const t=${SH}; t.items[0].done=!t.items[0].done; refresh(t); })()`);
+    await sleep(1000);
+    check('muted: no sound or notification', (await notified()) === n0 && (await win.js('GBCollab.muted')) === true);
+    await win.js(`document.getElementById('btn-bell').click(); 0`);
+    check('...and the setting is remembered', (await win.js(`localStorage.getItem('gb-muted')`)) === '0');
+
+    // a private block's date syncs between your own devices
+    await win.js(`(()=>{ const t=state.tasks.find(t=>t.title==='Old note 1' || t.title==='Renamed on Windows'); t.when={mode:'range',start:'2026-12-03',end:'2026-12-05',time:''}; updateCard(t); save(); })()`);
+    await sleep(900);
+    check('a private block\'s date syncs to your other device', await mac.js(`(()=>{ const t=state.tasks.find(t=>t.title==='Renamed on Windows'); return t?.when?.end==='2026-12-05' && cards.get(t.id).querySelector('.when-chip').classList.contains('set'); })()`));
+    fs.writeFileSync(path.join(__dirname, 'collab.png'), (await win.w.webContents.capturePage()).toPNG());
+    win.errs.push(...jordan.errs);
     jordan.w.close();
+    await win.js(`GBCollab.closeChat(); 0`);
 
     await mac.js(`window.confirm=()=>true; deleteTask(state.tasks.find(t=>t.shared).id)`);
     await sleep(3500);
