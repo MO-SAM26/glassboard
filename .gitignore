@@ -6,3 +6,4 @@ vendor/
 backups/
 *.LEGAL.txt
 .DS_Store
+tests/admin-dashboard.png

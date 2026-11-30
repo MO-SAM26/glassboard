@@ -1,7 +1,7 @@
 {
   "name": "glassboard",
   "productName": "GlassBoard",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "A frosted-glass, infinite dot-grid task board with shared lists, timers and personas",
   "main": "main.js",
   "author": "GlassBoard",
@@ -12,16 +12,19 @@
     "build": "npm run bundle && electron-packager . GlassBoard --platform=win32 --arch=x64 --out=dist --overwrite --icon=build/icon.ico --ignore=^/docs --ignore=^/tests --ignore=^/dist --ignore=^/release --ignore=^/backups --ignore=^/src --ignore=^/scripts --ignore=^/build --ignore=^/\\.github --ignore=^/node_modules --ignore=\\.LEGAL\\.txt$ --ignore=\\.md$ --ignore=^/firestore\\.rules",
     "dist:mac": "npm run bundle && electron-builder --mac --arm64 --publish never",
     "dist:win": "npm run bundle && electron-builder --win --x64 --publish never",
-    "test": "electron tests/run.js"
+    "test": "electron tests/run.js",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-glassboard \"node tests/rules.test.js\""
   },
   "devDependencies": {
     "@dicebear/collection": "^9.4.2",
     "@dicebear/core": "^9.4.3",
     "@electron/packager": "^18.3.6",
+    "@firebase/rules-unit-testing": "6.0.0",
     "electron": "^33.2.1",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
-    "firebase": "^13.4.0"
+    "firebase": "^13.4.0",
+    "firebase-tools": "15.35.0"
   },
   "build": {
     "appId": "app.glassboard.desktop",
@@ -46,6 +49,7 @@
       "storage.js",
       "updater.js",
       "update.js",
+      "admin.js",
       "package.json"
     ],
     "mac": {

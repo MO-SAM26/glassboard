@@ -20,11 +20,13 @@ export const DELETE = { __delete: true };
 const lower = (s) => String(s || '').trim().toLowerCase();
 
 export function createFirebaseCloud(config) {
+  let reportedOnce = false;
   const app = initializeApp(config);
   const auth = getAuth(app);
   const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager() }) });
 
-  const toUser = (u) => u && { uid: u.uid, email: lower(u.email), verified: !!u.emailVerified, name: u.displayName || '' };
+  const toUser = (u) => u && { uid: u.uid, email: lower(u.email), verified: !!u.emailVerified, name: u.displayName || '', createdAt: Date.parse(u.metadata?.creationTime || '') || null };
+  const ms = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : typeof v === 'number' ? v : null);
   const me = () => toUser(auth.currentUser);
   const fix = (fields) => {
     const out = {};
@@ -135,6 +137,43 @@ export function createFirebaseCloud(config) {
     // ---- app settings everyone reads (meta/app: { minVersion, message }); set in the Firebase console ----
     watchAppConfig(cb) {
       return onSnapshot(doc(db, 'meta', 'app'), (s) => cb(s.exists() ? s.data() : {}), () => cb({}));
+    },
+
+    // ---- usage info + admin dashboard ----
+    // this copy of the app checks in for its signed-in user: { name, verified, version, platform, ... }
+    async reportStats(fields) {
+      const u = auth.currentUser;
+      if (!u) return;
+      const ref = doc(db, 'stats', u.uid);
+      const { device, ...rest } = fields;
+      const data = { ...rest, email: lower(u.email), verified: !!u.emailVerified, lastSeen: serverTimestamp() };
+      if (device?.id) data.devices = { [device.id]: { version: device.version, platform: device.platform, closed: !!device.closed, lastSeen: serverTimestamp() } };
+      if (!reportedOnce) {
+        reportedOnce = true;
+        try { const s = await getDoc(ref); if (!s.exists() || !s.data().firstSeen) data.firstSeen = serverTimestamp(); } catch { data.firstSeen = serverTimestamp(); }
+      }
+      await setDoc(ref, data, { merge: true });
+    },
+    async isAdmin() {
+      try { return (await getDoc(doc(db, 'meta', 'admins'))).exists(); } catch { return false; }
+    },
+    watchAdmins(cb) {
+      return onSnapshot(doc(db, 'meta', 'admins'), (s) => cb(s.exists() ? (s.data().emails || []) : []), () => cb(null));
+    },
+    setAdmins(emails) {
+      return updateDoc(doc(db, 'meta', 'admins'), { emails: [...new Set(emails.map(lower))], updatedAt: serverTimestamp(), updatedBy: me().email });
+    },
+    watchStats(cb) {
+      return onSnapshot(collection(db, 'stats'),
+        (snap) => cb(snap.docs.map((d) => {
+          const x = d.data();
+          const devices = Object.fromEntries(Object.entries(x.devices || {}).map(([k, v]) => [k, { ...v, lastSeen: ms(v.lastSeen) }]));
+          return { uid: d.id, ...x, devices, lastSeen: ms(x.lastSeen), firstSeen: ms(x.firstSeen) };
+        })),
+        (err) => { console.warn('stats watch failed', err.code || err); cb(null); });
+    },
+    watchAllProfiles(cb) {
+      return onSnapshot(collection(db, 'users'), (snap) => cb(snap.docs.map((d) => ({ uid: d.id, ...d.data() }))), () => cb(null));
     },
 
     // ---- your own board, synced between your devices ----

@@ -233,6 +233,7 @@
       try {
         await C.saveProfile({ name, persona: pick.persona });
         profile = { name, persona: pick.persona };
+        window.GBAdmin?.onProfile(profile);
         people()[me.email] = profile;
         pick = null;
         renderAccountButton();
@@ -250,6 +251,7 @@
       <h2 class="center">${esc(profile.name)}</h2>
       <p class="center muted">${esc(me.email)}</p>
       <p class="center small">Type <b>@</b> and a name in a block's title to share that list.</p>
+      ${window.GBAdmin?.isAdmin ? '<button class="ios-secondary admin" data-act="admin">Admin dashboard</button>' : ''}
       <button class="ios-secondary" data-act="edit">Change persona or name</button>
       <button class="ios-secondary danger" data-act="out">Sign out</button>
       <button class="ios-primary" data-act="close">Done</button>
@@ -260,6 +262,7 @@
       e.currentTarget.textContent = !s ? 'Check for updates'
         : s.status === 'current' ? "You're up to date" : s.status === 'idle' ? 'Updates are checked in the installed app' : `Version ${s.latest} is available`;
     };
+    sheet.querySelector('[data-act=admin]')?.addEventListener('click', () => { closeSheet(); window.GBAdmin.open(); });
     sheet.querySelector('[data-act=edit]').onclick = () => { pick = null; view = 'persona'; renderSheet(); };
     sheet.querySelector('[data-act=out]').onclick = async (e) => {
       e.currentTarget.disabled = true; e.currentTarget.textContent = 'Saving your board…';
@@ -270,6 +273,7 @@
 
   async function signOutSafely() {
     try { await window.BoardSync?.flush(5000); } catch {}
+    try { await window.GBAdmin?.beforeSignOut(); } catch {}
     await C.signOut();
   }
 
@@ -298,6 +302,7 @@
   async function onUser(u) {
     const changed = (u?.uid || null) !== (me?.uid || null) || (u?.verified !== me?.verified);
     me = u;
+    window.GBAdmin?.onUser(u);
     // Board first: nothing may touch the board (people cache, shared lists) until the right
     // account's board is open. Signed out / unconfirmed → this computer's own board.
     if (!u || !u.verified) {
@@ -314,6 +319,7 @@
     if (me !== u) return;
     try { profile = await C.getProfile(); } catch { profile = null; }
     if (me !== u) return;
+    window.GBAdmin?.onProfile(profile);
     if (profile) people()[u.email] = { name: profile.name, persona: profile.persona };
     renderAccountButton();
     if (!profile?.persona) { openSheet('persona'); return; }

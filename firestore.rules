@@ -3,6 +3,7 @@ rules_version = '2';
 // GlassBoard security rules. Paste into Firebase console → Firestore Database → Rules → Publish.
 // - Only people who confirmed their email can see other users or shared lists.
 // - Your own board is readable and writable only by you.
+// - Usage info (stats) and the admin list are readable only by admins (listed in meta/admins).
 // - A list is visible only to the emails in its `members`.
 // - Members can tick/edit tasks; only the owner can add/remove people or delete the list;
 //   anyone can remove themselves (leave).
@@ -12,6 +13,12 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function verified() { return signedIn() && request.auth.token.email_verified == true; }
     function myEmail() { return request.auth.token.email.lower(); }
+    // Admins are listed by email in meta/admins (not in this file). Must have confirmed that email,
+    // so nobody can claim an admin's address by signing up with it unconfirmed.
+    function isAdmin() {
+      return verified() && exists(/databases/$(database)/documents/meta/admins)
+        && myEmail() in get(/databases/$(database)/documents/meta/admins).data.emails;
+    }
 
     // Public profile: name + persona, so teammates can find you with @
     match /users/{uid} {
@@ -29,10 +36,36 @@ service cloud.firestore {
     }
 
     // App-wide settings (meta/app: { minVersion, message }) that every copy of the app reads to know
-    // if it must update. Only you can change them, in the Firebase console.
-    match /meta/{docId} {
+    // if it must update. Set in the Firebase console.
+    match /meta/app {
       allow read: if true;
       allow write: if false;
+    }
+
+    // Who can open the admin dashboard: meta/admins { emails: [...] }. Only admins can see or change
+    // it; an admin can add or remove others but not remove themselves (so it is never left empty).
+    match /meta/admins {
+      allow read: if isAdmin();
+      allow update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['emails', 'updatedAt', 'updatedBy'])
+        && request.resource.data.emails is list
+        && request.resource.data.emails.size() >= 1 && request.resource.data.emails.size() <= 20
+        && myEmail() in request.resource.data.emails;
+      allow create, delete: if false;
+    }
+
+    // Usage info each copy of the app reports for its signed-in user (for the admin dashboard):
+    // last seen, and per computer its version and Windows/Mac. Readable only by admins (and the person).
+    match /stats/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.email == myEmail()
+        && request.resource.data.keys().hasOnly(['email', 'name', 'verified', 'lastSeen', 'firstSeen',
+             'createdAt', 'listsOwned', 'listsJoined', 'blocks', 'devices'])
+        && request.resource.data.verified == (request.auth.token.email_verified == true)
+        && (!('name' in request.resource.data) || (request.resource.data.name is string && request.resource.data.name.size() <= 60))
+        && (!('devices' in request.resource.data) || (request.resource.data.devices is map && request.resource.data.devices.size() <= 20));
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
     }
 
     match /lists/{listId} {

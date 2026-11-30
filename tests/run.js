@@ -71,6 +71,7 @@ function seedAccounts(D) {
       acc[email] = { uid, password: 'secret1', name }; users[uid] = { email, name, nameLower: name.toLowerCase(), persona };
     }
     localStorage.setItem('mock:accounts', JSON.stringify(acc)); localStorage.setItem('mock:users', JSON.stringify(users));
+    localStorage.setItem('mock:meta:admins', JSON.stringify({ emails: ['alice@school.edu'] }));
     sessionStorage.clear(); })()`);
 }
 
@@ -177,6 +178,8 @@ app.whenReady().then(async () => {
     const jl = JSON.parse(await jordan.js(`JSON.stringify(state.tasks.filter(t=>t.shared).map(t=>({id:t.id, owner:t.shared.owner})))`));
     check('the classmate sees the shared list once', jl.length === 1 && jl[0].id === sw[0] && jl[0].owner === 'alice@school.edu', jl);
     check('...but none of Alice\'s private blocks', (await jordan.titles()).length === 1, await jordan.titles());
+    check('a non-admin has no admin dashboard', (await jordan.js('GBAdmin.isAdmin')) === false);
+    await sleep(2600);   // let Jordan's copy check in once
     await jordan.js(`(()=>{ const t=state.tasks.find(t=>t.shared); t.items[0].done=true; refresh(t); })()`);
     await sleep(1000);
     check('the classmate\'s tick shows on both of Alice\'s devices', await win.js(`state.tasks.find(t=>t.shared).items[0].doneBy==='jlee@school.edu'`) && await mac.js(`state.tasks.find(t=>t.shared).items[0].done===true`));
@@ -200,6 +203,26 @@ app.whenReady().then(async () => {
     await mac2.signOutViaUI();                  // sign out right away: the edit must still reach the cloud
     await sleep(600);
     check('an edit made right before sign-out still syncs', (await win.titles()).includes('Last-second edit'), await win.titles());
+
+    // ======================================================================================
+    section('Admin dashboard');
+    await sleep(3200);
+    const st = JSON.parse(await win.js(`localStorage.getItem('mock:stats')`));
+    const a = Object.values(st).find((x) => x.email === 'alice@school.edu');
+    check('each signed-in copy checks in (version, device, last seen)', a && Object.values(a.devices || {}).some((d) => d.version === '1.3.0' && d.platform === process.platform) && a.lastSeen > Date.now() - 60000, a);
+    check('...including how many lists they share', a && typeof a.listsOwned === 'number' && typeof a.blocks === 'number', a);
+    check('the admin sees "Admin dashboard" in their account menu', await win.js(`(async()=>{ document.getElementById('btn-account').click(); await new Promise(r=>setTimeout(r,300)); const b=document.querySelector('#account-sheet [data-act=admin]'); b?.click(); return !!b; })()`));
+    await sleep(800);
+    const kp = JSON.parse(await win.js(`JSON.stringify([...document.querySelectorAll('#admin .ad-kpi')].map(k=>k.querySelector('span').textContent+'='+k.querySelector('b').textContent))`));
+    check('dashboard shows the counts', kp.length === 5 && kp[0] === 'Accounts=3' && kp.includes('Online now=1'), { kp, st: Object.values(JSON.parse(await win.js(`localStorage.getItem('mock:stats')`))).map((x) => x.email + ':' + Object.values(x.devices || {}).map((d) => d.platform + (d.closed ? '-closed' : '-open')).join(',')) });
+    const rows = JSON.parse(await win.js(`JSON.stringify([...document.querySelectorAll('#admin .ad-tr:not(.head) .who b')].map(b=>b.textContent))`));
+    check('...and everyone in the people list', rows.length === 3 && rows.includes('Jordan Lee') && rows.includes('Alice'), rows);
+    await win.js(`(()=>{ const i=document.querySelector('#admin .ad-add input'); i.value='ta@school.edu'; document.querySelector('#admin .ad-add').requestSubmit(); })()`);
+    await sleep(600);
+    check('an admin can add another admin', (await win.js(`JSON.parse(localStorage.getItem('mock:meta:admins')).emails.join()`)) === 'alice@school.edu,ta@school.edu');
+    check('...and the dashboard lists them', (await win.js(`document.querySelectorAll('#admin .ad-admins .chip').length`)) === 2);
+    fs.writeFileSync(path.join(__dirname, 'admin-dashboard.png'), (await win.w.webContents.capturePage()).toPNG());
+    await win.js(`document.querySelector('#admin .ad-close').click(); 0`);
 
     // ======================================================================================
     section('Required updates');

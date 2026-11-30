@@ -33,15 +33,15 @@ export function createMockCloud() {
       const acc = read(K.accounts);
       const e = lower(email);
       if (acc[e]) throw Object.assign(new Error('exists'), { code: 'auth/email-already-in-use' });
-      acc[e] = { uid: uid(), password, name };
+      acc[e] = { uid: uid(), password, name, createdAt: Date.now() };
       write(K.accounts, acc);
-      setMe({ uid: acc[e].uid, email: e, verified: true, name });
+      setMe({ uid: acc[e].uid, email: e, verified: true, name, createdAt: acc[e].createdAt });
       return current;
     },
     async signIn(email, password) {
       const a = read(K.accounts)[lower(email)];
       if (!a || a.password !== password) throw Object.assign(new Error('bad'), { code: 'auth/invalid-credential' });
-      setMe({ uid: a.uid, email: lower(email), verified: true, name: a.name });
+      setMe({ uid: a.uid, email: lower(email), verified: true, name: a.name, createdAt: a.createdAt || null });
       return current;
     },
     async signOut() { setMe(null); },
@@ -91,6 +91,33 @@ export function createMockCloud() {
     async leaveList(id) { return this.removeMember(id, current.email); },
     async deleteList(id) { const l = read(K.lists); delete l[id]; write(K.lists, l); },
 
+    async reportStats(fields) {
+      if (!current) return;
+      const s = read('mock:stats');
+      const prev = s[current.uid] || {};
+      const { device, ...rest } = fields;
+      const devices = { ...(prev.devices || {}) };
+      if (device?.id) devices[device.id] = { version: device.version, platform: device.platform, closed: !!device.closed, lastSeen: Date.now() };
+      s[current.uid] = { ...prev, ...rest, devices, email: current.email, verified: !!current.verified, lastSeen: Date.now(), firstSeen: prev.firstSeen || Date.now() };
+      write('mock:stats', s);
+    },
+    async isAdmin() { return !!current?.verified && (read('mock:meta:admins').emails || []).includes(current.email); },
+    watchAdmins(cb) {
+      const fire = () => cb((read('mock:meta:admins').emails) || []);
+      bus.addEventListener('mock:meta:admins', fire); setTimeout(fire);
+      return () => bus.removeEventListener('mock:meta:admins', fire);
+    },
+    async setAdmins(emails) { write('mock:meta:admins', { emails: [...new Set(emails.map(lower))], updatedBy: current.email }); },
+    watchStats(cb) {
+      const fire = () => cb(Object.entries(read('mock:stats')).map(([uid, x]) => ({ uid, ...x })));
+      bus.addEventListener('mock:stats', fire); setTimeout(fire);
+      return () => bus.removeEventListener('mock:stats', fire);
+    },
+    watchAllProfiles(cb) {
+      const fire = () => cb(Object.entries(read(K.users)).map(([uid, x]) => ({ uid, ...x })));
+      bus.addEventListener(K.users, fire); setTimeout(fire);
+      return () => bus.removeEventListener(K.users, fire);
+    },
     watchAppConfig(cb) {
       const fire = () => cb(read('mock:meta'));
       bus.addEventListener('mock:meta', fire); setTimeout(fire);
